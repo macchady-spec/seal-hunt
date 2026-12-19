@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Seal Hunt">
+<meta name="theme-color" content="#0b4f6c">
+<link rel="apple-touch-icon" href="icon-512.png">
+<link rel="icon" href="icon-512.png">
+<link rel="manifest" href="manifest.json">
+<title>Seal Hunt</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+<div id="game"></div>
+
+<!-- ===== MENUS ===== -->
+<div id="menus">
+  <div class="title"><span class="t1">SEAL</span><span class="t2">HUNT</span><div class="tag">🦭 vs 🐋</div></div>
+
+  <!-- Host (Dad) lobby -->
+  <section id="hostLobby" class="screen hidden">
+    <div class="card">
+      <label class="row">Your name <input id="hName" maxlength="12" autocomplete="off"></label>
+      <div class="row">Game code <b id="hCode" class="code"></b> <button id="btnNewCode" class="small ghost">new code</button></div>
+      <div class="row gap">
+        <button id="btnInvite" class="btn">📨 Send invite</button>
+        <button id="btnCopy" class="btn ghost">🔗 Copy link</button>
+      </div>
+      <div id="hStatus" class="status">Starting up…</div>
+    </div>
+    <div class="card">
+      <div class="lbl">Who is who?</div>
+      <div class="seg" id="segRole">
+        <button data-role="orca" class="on">I'm the 🐋 Orca</button>
+        <button data-role="seal">I'm the 🦭 Seal</button>
+      </div>
+      <div class="lbl">Seal speed boost</div>
+      <div class="seg" id="segBoost">
+        <button data-boost="0" class="on">Normal</button>
+        <button data-boost="1">Fast</button>
+        <button data-boost="2">Super fast</button>
+      </div>
+    </div>
+    <button id="btnStart" class="btn big" disabled>▶ Start game</button>
+    <button class="btn ghost practiceBtn">🤖 Practice vs robot</button>
+    <button class="btn ghost howBtn">❓ How to play</button>
+  </section>
+
+  <!-- Guest (daughter) lobby -->
+  <section id="guestLobby" class="screen hidden">
+    <div class="card">
+      <label class="row">Your name <input id="gName" maxlength="12" autocomplete="off"></label>
+      <div id="gStatus" class="status big">Looking for the host…</div>
+    </div>
+    <button class="btn ghost practiceBtn">🤖 Practice while you wait</button>
+    <button class="btn ghost howBtn">❓ How to play</button>
+    <p class="tip">Tip: tap <b>Share</b> → <b>Add to Home Screen</b> so Seal Hunt is one tap away. When the host opens the game, this screen lights up by itself.</p>
+  </section>
+
+  <!-- No invite -->
+  <section id="noInvite" class="screen hidden">
+    <div class="card"><div class="status big">Ask the host to send you an invite link 📨</div></div>
+    <button class="btn ghost practiceBtn">🤖 Practice vs robot</button>
+    <button class="btn ghost howBtn">❓ How to play</button>
+  </section>
+</div>
+
+<!-- Practice picker -->
+<div id="practicePick" class="modal hidden">
+  <div class="card">
+    <div class="lbl">Practice as…</div>
+    <div class="row gap">
+      <button class="btn" data-prole="seal">🦭 Seal</button>
+      <button class="btn" data-prole="orca">🐋 Orca</button>
+    </div>
+    <button class="btn ghost closeModal">Back</button>
+  </div>
+</div>
+
+<!-- How to play -->
+<div id="howTo" class="modal hidden">
+  <div class="card how">
+    <h2>How to play</h2>
+    <p><b>🦭 Seal</b> wins by eating <b>25 fish</b> or hiding until the <b>timer runs out</b>.<br>
+      Swim up into a <b>beam of light</b> to breathe, or you'll get dizzy!<br>
+      Every fish makes you chonkier 🍩. Eat 10 and you get <b>MEGA CHONK</b> for a little while, so you can bonk the orca!</p>
+    <p><b>🐋 Orca</b> wins with <b>3 boops</b>, by swimming into the seal.<br>
+      <b>📡 Sonar</b> shows where the seal is, but she hears the ping too!<br>
+      <b>🫧 Bubble bombs</b> make the seal dizzy and slow.</p>
+    <p><b>iPad:</b> left thumb swims, right thumb looks around, buttons do tricks.<br>
+      <b>Laptop:</b> click to grab the mouse, WASD swims, Space/C go up/down, mouse looks. Click or F does the big trick, Q and E do the others.</p>
+    <button class="btn closeModal">Got it!</button>
+  </div>
+</div>
+
+<!-- ===== HUD ===== -->
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <div class="pill" id="pTimer">3:00</div>
+    <div class="pill" id="pBoops">🐋 ○○○</div>
+    <div class="pill" id="pFish">🐟 0/25</div>
+  </div>
+  <div id="sealHud">
+    <div class="meter"><span>🫧 Air</span><div class="bar"><i id="airFill"></i></div></div>
+    <div class="meter"><span>🍩 Chonk</span><div class="bar chonk"><i id="chonkFill"></i></div></div>
+  </div>
+  <button id="btnPause" class="roundSmall">⏸</button>
+  <div id="crosshair">+</div>
+  <div id="toast"></div>
+  <div id="countdown"></div>
+  <div id="arrow" class="edgeArrow">➤</div>
+  <div id="airArrow" class="edgeArrow air">➤</div>
+  <div id="vignette"></div>
+  <div id="blind"></div>
+  <div id="joyBase"><div id="joyKnob"></div></div>
+  <div id="buttons"></div>
+</div>
+
+<!-- Pause -->
+<div id="pause" class="modal hidden">
+  <div class="card">
+    <h2>Paused</h2>
+    <p class="small" id="pauseNote">The game keeps going, so be quick!</p>
+    <button class="btn" id="btnResume">Keep playing</button>
+    <button class="btn ghost" id="btnQuit">Quit to lobby</button>
+  </div>
+</div>
+
+<!-- End -->
+<div id="endScreen" class="modal hidden">
+  <div class="card end">
+    <div id="endBig"></div>
+    <div id="endWhy"></div>
+    <div id="endStats"></div>
+    <div id="endButtons" class="col">
+      <button class="btn big" id="btnAgain">Play again</button>
+      <button class="btn" id="btnSwap">🔄 Swap animals and play</button>
+      <button class="btn ghost" id="btnToLobby">Back to lobby</button>
+    </div>
+    <div id="endWait" class="status">Waiting for the host to start the next round…</div>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
