@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Seal Hunt">
-<meta name="theme-color" content="#0b4f6c">
+<meta name="theme-color" content="#2b6f96">
 <link rel="apple-touch-icon" href="icon-512.png">
 <link rel="icon" href="icon-512.png">
 <link rel="manifest" href="manifest.json">
@@ -26,9 +26,8 @@
 
 <!-- ===== MENUS ===== -->
 <div id="menus">
-  <div class="title"><span class="t1">SEAL</span><span class="t2">HUNT</span><div class="tag">🦭 vs 🐋</div></div>
+  <div class="title"><span class="t1">SEAL</span><span class="t2">HUNT</span><div class="tag">❄️ Snow Fort Battle ❄️</div></div>
 
-  <!-- Host (Dad) lobby -->
   <section id="hostLobby" class="screen hidden">
     <div class="card">
       <label class="row">Your name <input id="hName" maxlength="12" autocomplete="off"></label>
@@ -40,16 +39,23 @@
       <div id="hStatus" class="status">Starting up…</div>
     </div>
     <div class="card">
-      <div class="lbl">Who is who?</div>
-      <div class="seg" id="segRole">
-        <button data-role="orca" class="on">I'm the 🐋 Orca</button>
-        <button data-role="seal">I'm the 🦭 Seal</button>
+      <div class="lbl">You play</div>
+      <div class="seg" id="segHostChar">
+        <button data-c="bear">🐻 Polar bear</button>
+        <button data-c="evil">😈 Evil seal</button>
+        <button data-c="seal">🦭 Seal</button>
       </div>
-      <div class="lbl">Seal speed boost</div>
-      <div class="seg" id="segBoost">
-        <button data-boost="0" class="on">Normal</button>
-        <button data-boost="1">Fast</button>
-        <button data-boost="2">Super fast</button>
+      <div class="lbl"><span class="guestNameLbl">Your player</span> plays</div>
+      <div class="seg" id="segGuestChar">
+        <button data-c="seal">🦭 Seal</button>
+        <button data-c="bear">🐻 Polar bear</button>
+        <button data-c="evil">😈 Evil seal</button>
+      </div>
+      <div class="lbl">Bonus hearts for <span class="guestNameLbl">your player</span></div>
+      <div class="seg" id="segBonus">
+        <button data-b="0">None</button>
+        <button data-b="1">+1 ❤️</button>
+        <button data-b="2">+2 ❤️</button>
       </div>
     </div>
     <button id="btnStart" class="btn big" disabled>▶ Start game</button>
@@ -57,7 +63,6 @@
     <button class="btn ghost howBtn">❓ How to play</button>
   </section>
 
-  <!-- Guest (daughter) lobby -->
   <section id="guestLobby" class="screen hidden">
     <div class="card">
       <label class="row">Your name <input id="gName" maxlength="12" autocomplete="off"></label>
@@ -68,7 +73,6 @@
     <p class="tip">Tip: tap <b>Share</b> → <b>Add to Home Screen</b> so Seal Hunt is one tap away. When the host opens the game, this screen lights up by itself.</p>
   </section>
 
-  <!-- No invite -->
   <section id="noInvite" class="screen hidden">
     <div class="card"><div class="status big">Ask the host to send you an invite link 📨</div></div>
     <button class="btn ghost practiceBtn">🤖 Practice vs robot</button>
@@ -76,58 +80,58 @@
   </section>
 </div>
 
-<!-- Practice picker -->
 <div id="practicePick" class="modal hidden">
   <div class="card">
-    <div class="lbl">Practice as…</div>
-    <div class="row gap">
-      <button class="btn" data-prole="seal">🦭 Seal</button>
-      <button class="btn" data-prole="orca">🐋 Orca</button>
+    <div class="lbl">Practice against…</div>
+    <div class="col">
+      <button class="btn" data-bot="bear">🐻 Robo-Bear</button>
+      <button class="btn" data-bot="evil">😈 Robo-Evil-Seal</button>
+      <button class="btn" data-bot="seal">🦭 Robo-Seal</button>
     </div>
     <button class="btn ghost closeModal">Back</button>
   </div>
 </div>
 
-<!-- How to play -->
 <div id="howTo" class="modal hidden">
   <div class="card how">
     <h2>How to play</h2>
-    <p><b>🦭 Seal</b> wins by eating <b>25 fish</b> or hiding until the <b>timer runs out</b>.<br>
-      Swim up into a <b>beam of light</b> to breathe, or you'll get dizzy!<br>
-      Every fish makes you chonkier 🍩. Eat 10 and you get <b>MEGA CHONK</b> for a little while, so you can bonk the orca!</p>
-    <p><b>🐋 Orca</b> wins with <b>3 boops</b>, by swimming into the seal.<br>
-      <b>📡 Sonar</b> shows where the seal is, but she hears the ping too!<br>
-      <b>🫧 Bubble bombs</b> make the seal dizzy and slow.</p>
-    <p><b>iPad:</b> left thumb swims, right thumb looks around, buttons do tricks.<br>
-      <b>Laptop:</b> click to grab the mouse, WASD swims, Space/C go up/down, mouse looks. Click or F does the big trick, Q and E do the others.</p>
+    <p><b>Splat the other player 7 times</b> to win, or have the most splats when the 5 minutes run out.</p>
+    <p>⚪ You always have <b>snowballs</b>. Find crates for better stuff:<br>
+      🔫 <b>Paint Blaster</b>: fast paintballs · 💣 <b>Splat Cannon</b>: big splash that smashes forts<br>
+      🎶 <b>Orca Whistle</b> (gold crate on the lake island, or eat 5 fish): calls an orca pack that hunts the other player for you!</p>
+    <p>🧱 <b>Build forts</b>: switch to blocks, aim, and tap to place snow. ⛏️ digs blocks back up. You can even build bridges over water.</p>
+    <p>🐟 <b>Hunt fish</b> in the lake and rivers. Each fish heals you, and every 3 fish makes you chonkier (more hearts!).</p>
+    <p>🌊 <b>Dive underwater</b> to hide. Paint can't reach you there, but watch your air.</p>
+    <p>🦭 Seals: 💨 belly slide. 🐻 Bear: 👃 sniff out the seal and 🐾 swipe through walls.</p>
+    <p><b>iPad:</b> left thumb moves, right thumb aims, buttons do the rest.<br>
+      <b>Laptop:</b> click to grab the mouse · WASD move · Space jump · Click fire · R switch blocks/weapon · E dig/swipe · Q slide/sniff · G whistle · C dive</p>
     <button class="btn closeModal">Got it!</button>
   </div>
 </div>
 
 <!-- ===== HUD ===== -->
 <div id="hud" class="hidden">
-  <div id="topbar">
-    <div class="pill" id="pTimer">3:00</div>
-    <div class="pill" id="pBoops">🐋 ○○○</div>
-    <div class="pill" id="pFish">🐟 0/25</div>
-  </div>
-  <div id="sealHud">
-    <div class="meter"><span>🫧 Air</span><div class="bar"><i id="airFill"></i></div></div>
-    <div class="meter"><span>🍩 Chonk</span><div class="bar chonk"><i id="chonkFill"></i></div></div>
+  <div id="topbar"><div class="pill" id="pScore"></div><div class="pill" id="pTimer">5:00</div></div>
+  <div id="leftHud">
+    <div class="pill hearts" id="pHearts"></div>
+    <div class="pill" id="pSnow">🧱 12</div>
+    <div class="meter" id="airMeter"><span>🫧 Air</span><div class="bar"><i id="airFill"></i></div></div>
   </div>
   <button id="btnPause" class="roundSmall">⏸</button>
-  <div id="crosshair">+</div>
+  <canvas id="radar" width="160" height="160"></canvas>
+  <div id="weapon" class="pill"></div>
+  <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+  <div id="hitmark">✕</div>
   <div id="toast"></div>
+  <div id="feed"></div>
   <div id="countdown"></div>
   <div id="arrow" class="edgeArrow">➤</div>
-  <div id="airArrow" class="edgeArrow air">➤</div>
-  <div id="vignette"></div>
-  <div id="blind"></div>
+  <div id="paintScreen"></div>
+  <div id="deadScreen" class="hidden"><div>SPLATTED! 🎨</div><small id="deadSub"></small></div>
   <div id="joyBase"><div id="joyKnob"></div></div>
   <div id="buttons"></div>
 </div>
 
-<!-- Pause -->
 <div id="pause" class="modal hidden">
   <div class="card">
     <h2>Paused</h2>
@@ -137,7 +141,6 @@
   </div>
 </div>
 
-<!-- End -->
 <div id="endScreen" class="modal hidden">
   <div class="card end">
     <div id="endBig"></div>
