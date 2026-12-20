@@ -118,3 +118,18 @@ button.small { padding: 6px 10px; border-radius: 10px; font-size: 14px; border: 
 .abtn.whistle { background: rgba(255, 200, 60, .6); animation: pulse 0.8s infinite alternate; }
 @keyframes pulse { to { transform: scale(1.08); } }
 .col .btn { width: 100%; }
+
+/* v2.5 feel */
+#crosshair { transition: transform .08s; }
+#hitmark.kill { opacity: 1; color: #fff; font-size: 44px; text-shadow: 0 0 10px #ff2d55, 0 0 2px #000; }
+#medal { position: absolute; left: 50%; top: 27%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; opacity: 0; z-index: 7; white-space: nowrap; }
+#medal b { display: block; font-size: clamp(34px, 6vw, 60px); font-weight: 900; color: #fff; letter-spacing: 1px;
+  -webkit-text-stroke: 3px #13212e; paint-order: stroke fill; text-shadow: 0 6px 0 rgba(0,0,0,.25), 0 0 24px rgba(255,79,176,.6); }
+#medal small { display: block; margin-top: 4px; font-size: clamp(16px, 2.4vw, 22px); font-weight: 800; color: #ffe27a; -webkit-text-stroke: 1px #13212e; paint-order: stroke fill; }
+#medal.show { animation: medalPop 2s ease-out forwards; }
+@keyframes medalPop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.3) rotate(-6deg); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1.18) rotate(2deg); }
+  22% { transform: translate(-50%, -50%) scale(1) rotate(0); } 80% { opacity: 1; transform: translate(-50%, -55%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -75%) scale(.95); } }
+#lowhp { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s;
+  background: radial-gradient(ellipse at center, rgba(255,255,255,0) 52%, rgba(190,225,255,.55) 78%, rgba(255,60,110,.55) 100%); }
+#pHearts.regen { animation: regen 1s ease-in-out infinite; }
+@keyframes regen { 50% { filter: drop-shadow(0 0 6px #7dff9a) brightness(1.2); } }
