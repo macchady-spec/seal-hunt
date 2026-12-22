@@ -12,7 +12,7 @@
 <link rel="icon" href="icon-512.png">
 <link rel="manifest" href="manifest.json">
 <title>Seal Hunt</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -47,13 +47,9 @@
         <button data-c="evil">😈 Evil seal</button>
         <button data-c="seal">🦭 Seal</button>
       </div>
-      <div class="lbl"><span class="guestNameLbl">Your friend</span> plays</div>
-      <div class="seg" id="segGuestChar">
-        <button data-c="seal">🦭 Seal</button>
-        <button data-c="bear">🐻 Polar bear</button>
-        <button data-c="evil">😈 Evil seal</button>
-      </div>
-      <div class="lbl">Bonus hearts for <span class="guestNameLbl">your friend</span></div>
+      <div class="lbl">Players in the room (up to 4)</div>
+      <div id="hPlayers" class="players"></div>
+      <div class="lbl">Bonus hearts for your friends</div>
       <div class="seg" id="segBonus">
         <button data-b="0">None</button>
         <button data-b="1">+1 ❤️</button>
@@ -71,10 +67,20 @@
       <label class="row">Your name <input id="gName" maxlength="12" autocomplete="off" placeholder="Type your name"></label>
       <div id="gStatus" class="status big">🔍 Joining the room…</div>
     </div>
+    <div class="card">
+      <div class="lbl">You play</div>
+      <div class="seg" id="segMyChar">
+        <button data-c="seal">🦭 Seal</button>
+        <button data-c="bear">🐻 Polar bear</button>
+        <button data-c="evil">😈 Evil seal</button>
+      </div>
+      <div class="lbl">Players in the room</div>
+      <div id="gPlayers" class="players"></div>
+    </div>
     <div class="card qrCard">
       <div class="lbl">Room <b class="code roomCode"></b></div>
       <canvas id="qr2" width="200" height="200"></canvas>
-      <div class="tip">Someone else can scan this too. Only 2 play at a time; the next one waits for a turn.</div>
+      <div class="tip">More friends can scan this too. Up to 4 players at once.</div>
     </div>
     <button class="btn ghost practiceBtn">🤖 Practice while you wait</button>
     <button class="btn ghost howBtn">❓ How to play</button>
@@ -122,15 +128,15 @@
 <div id="howTo" class="modal hidden">
   <div class="card how">
     <h2>How to play</h2>
-    <p><b>Splat the other player 10 times</b> to win, or have the most splats when the 6 minutes run out.</p>
+    <p><b>2 to 4 players, everyone against everyone.</b> First to <b>10 splats</b> wins, or have the most splats when the 6 minutes run out.</p>
     <p>⚪ You always have <b>snowballs</b>. Find crates for better stuff:<br>
       🔫 <b>Paint Blaster</b>: fast paintballs · 💣 <b>Splat Cannon</b>: big splash that smashes forts<br>
-      🎶 <b>Orca Whistle</b> (gold crate on the lake island, or eat 5 fish): calls an orca pack that hunts the other player for you!</p>
+      🎶 <b>Orca Whistle</b> (gold crate on the lake island, or eat 5 fish): calls an orca pack that hunts the nearest player for you!</p>
     <p>🧱 <b>Build forts</b>: switch to blocks, aim, and tap to place snow. ⛏️ digs blocks back up. You can even build bridges over water.</p>
     <p>🐟 <b>Hunt fish</b> in the lake and rivers. Each fish heals you, and every 3 fish makes you chonkier (more hearts!).</p>
     <p>🌊 <b>Dive underwater</b> to hide. Paint can't reach you there, but watch your air.</p>
     <p>🦭 Seals: 💨 belly slide. 🐻 Bear: 👃 sniff out the seal and 🐾 swipe through walls.</p>
-    <p>🔥 <b>Splat streaks:</b> 3 in a row = 🎶 Orca Pack. 4 in a row = 🌨️ Ice Storm (giant ice rains on them). 5 in a row = 🐻🐻🐻 Polar Bear Gang! Hide for a few seconds and your hearts come back.</p>
+    <p>🔥 <b>Splat streaks:</b> 3 in a row = 🎶 Orca Pack. 4 in a row = 🌨️ Ice Storm (giant ice rains on everyone else). 5 in a row = 🐻🐻🐻 Polar Bear Gang! Hide for a few seconds and your hearts come back.</p>
     <p><b>iPad:</b> left thumb moves (push all the way to sprint), right thumb aims, 🎯 zooms in, buttons do the rest.<br>
       <b>Laptop:</b> click to grab the mouse · WASD move · Shift sprint · Space jump · Click fire · Right-click aim · R switch blocks/weapon · E dig/swipe · Q slide/sniff · G whistle · C dive</p>
     <button class="btn closeModal">Got it!</button>
@@ -185,6 +191,6 @@
   </div>
 </div>
 
-<script type="module" src="js/main.js?v=7"></script>
+<script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>

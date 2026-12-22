@@ -9,27 +9,38 @@ const OPTS = { debug: 0, config: { iceServers: [
   { urls: 'stun:global.stun.twilio.com:3478' },
 ] } };
 
+// The leader holds up to 3 friends. Each friend gets a player slot ('g', 'c', 'd'); a device that drops off
+// and comes back gets its old slot again. A 5th device is told the room is full and keeps waiting.
+export const GUEST_SLOTS = ['g', 'c', 'd'];
 export function hostRoom(code, h) {
-  let peer, conn = null, dead = false;
+  let peer, dead = false;
+  const conns = new Map(), slotOfDev = new Map();
+  const freeSlot = dev => {
+    const had = slotOfDev.get(dev);
+    if (had && !conns.has(had)) return had;
+    return GUEST_SLOTS.find(id => !conns.has(id)) || null;
+  };
   function open() {
     peer = new Peer(PREFIX + code, OPTS);
     peer.on('open', () => h.onStatus('open'));
     peer.on('connection', c => {
+      let id = null;
       c.on('open', () => {
-        // one guest at a time: a third device is told the game is full instead of kicking the player who is already in
-        if (conn && conn !== c && conn.open && c.metadata?.dev !== conn.metadata?.dev) { try { c.send({ t: 'full' }); } catch (e) { /* */ } setTimeout(() => { try { c.close(); } catch (e) { /* */ } }, 400); return; }
-        if (conn && conn !== c) { const old = conn; conn = null; try { old.close(); } catch (e) { /* old link */ } }
-        conn = c; h.onConn(c);
+        const dev = c.metadata?.dev || Math.random().toString(36).slice(2);
+        // the same device coming back (its old link may still look open): give it its old slot
+        for (const [sid, old] of conns) if (old !== c && old.metadata?.dev === dev) { conns.delete(sid); try { old.close(); } catch (e) { /* */ } id = sid; }
+        if (!id) id = freeSlot(dev);
+        if (!id) { try { c.send({ t: 'full' }); } catch (e) { /* */ } setTimeout(() => { try { c.close(); } catch (e) { /* */ } }, 400); return; }
+        slotOfDev.set(dev, id); conns.set(id, c); h.onConn(id);
       });
-      c.on('data', d => { if (c === conn) h.onData(d); });
-      c.on('close', () => { if (c === conn) { conn = null; h.onClose(); } });
+      c.on('data', d => { if (id && conns.get(id) === c) h.onData(d, id); });
+      c.on('close', () => { if (id && conns.get(id) === c) { conns.delete(id); h.onClose(id); } });
       c.on('error', () => {});
     });
     const me = peer; // the code below must only touch this peer, never a newer one
     peer.on('disconnected', () => { if (!dead && peer === me && !me.destroyed) { h.onStatus('reconnecting'); setTimeout(() => { if (!dead && peer === me && !me.destroyed && me.disconnected) { try { me.reconnect(); } catch (e) { /* */ } } }, 1500); } });
     peer.on('error', e => {
       if (e.type === 'unavailable-id') {
-        // the code is still held (another tab, or this device's old link from before it slept): wait, then try again
         if (peer !== me) return;
         try { me.destroy(); } catch (x) { /* */ }
         if (h.onTaken) { dead = true; h.onTaken(); return; } // rooms: someone is already leading, so join them instead
@@ -40,9 +51,13 @@ export function hostRoom(code, h) {
     });
   }
   open();
+  const put = (c, m) => { if (c && c.open) { try { c.send(m); } catch (e) { /* */ } } };
   return {
-    send(m) { if (conn && conn.open) conn.send(m); },
-    get connected() { return !!(conn && conn.open); },
+    send(m) { for (const c of conns.values()) put(c, m); },
+    sendTo(id, m) { put(conns.get(id), m); },
+    sendExcept(id, m) { for (const [k, c] of conns) if (k !== id) put(c, m); },
+    ids() { return [...conns.keys()].filter(k => conns.get(k).open); },
+    get connected() { return [...conns.values()].some(c => c.open); },
     close() { dead = true; try { peer.destroy(); } catch (e) { /* gone */ } },
   };
 }

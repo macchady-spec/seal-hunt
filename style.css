@@ -178,3 +178,6 @@ button, .btn, .seg button, input, canvas { touch-action: manipulation; }
 #game, #game canvas, #hud, #buttons, .abtn { touch-action: none; }
 input { font-size: max(16px, 1em); }
 .printLink { color: #cfefff; font-weight: 800; text-decoration: underline; }
+/* v5: up to 4 players */
+.players { display: flex; flex-wrap: wrap; gap: 8px; }
+.plr { padding: 8px 12px; border-radius: 14px; border: 3px solid #fff; background: rgba(255,255,255,.1); font-weight: 800; font-size: 17px; }

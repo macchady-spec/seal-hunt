@@ -1,10 +1,10 @@
-// Seal Hunt v2: snow-fort paint battle for two players (+ practice robot).
+// Seal Hunt: snow-fort paint battle for 2-4 players, free-for-all (+ practice robot).
 // The host's device runs the rules (hearts, score, fish, crates, blocks, orca pack);
 // each device moves its own animal and checks its own shots.
 import * as THREE from 'three';
 import { World, CELL, N, HW, MAXY, WATER_Y, T, BREAKABLE, gx, gy, cx, SPAWN, CRATES, FISH_N, fishPos } from './world.js?v=3';
 import { makeSeal, makeBear, makeOrca, makeHeld, makeCrate, makeTree, makeNameTag, makePingMarker, makeDotTexture } from './models.js?v=3';
-import { hostRoom, joinRoom } from './net.js?v=7';
+import { hostRoom, joinRoom, GUEST_SLOTS } from './net.js?v=8';
 import { createEnvironment } from './env.js?v=3';
 import { sfx, unlockAudio } from './sound.js?v=3';
 
@@ -13,7 +13,16 @@ const V3 = THREE.Vector3;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const r2 = v => Math.round(v * 100) / 100;
-const other = id => (id === 'h' ? 'g' : 'h');
+// players: 'h' is the room leader, 'g' 'c' 'd' are friends. Everyone is against everyone.
+const ALL_IDS = ['h', ...GUEST_SLOTS];
+const ids = () => (st ? st.ids : []);
+const foes = id => ids().filter(k => k !== id && P[k]);
+const alive = id => st && st.dead[id] <= 0;
+function nearestFoe(id, from, anyState = false) {
+  let best = null, bd = 1e9;
+  for (const k of foes(id)) { if (!anyState && !alive(k)) continue; const d = P[k].pos.distanceTo(from || P[id].pos); if (d < bd) { bd = d; best = P[k]; } }
+  return best;
+}
 
 // ---------------------------------------------------------------- settings
 const SEED = 20261219;
@@ -35,8 +44,8 @@ const W = {
   cannon: { name: 'Splat Cannon', icon: '💣', rate: 0.9, speed: 36, grav: 14, dmg: 3, r: 0.6, ammo: 5, splash: 4.5 },
   storm: { name: 'Blizzard', icon: '🌨️', rate: 0, speed: 0, grav: 0, dmg: 2, r: 0.75, splash: 3.6 },
 };
-const PAINT = { h: 0x6fe03a, g: 0xff4fb0 };
-const PAINT_CSS = { h: '#6fe03a', g: '#ff4fb0' };
+const PAINT = { h: 0x6fe03a, g: 0xff4fb0, c: 0xffb020, d: 0x4fc3ff };
+const PAINT_CSS = { h: '#6fe03a', g: '#ff4fb0', c: '#ffb020', d: '#4fc3ff' };
 
 // ---------------------------------------------------------------- scene
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -53,6 +62,18 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 const world = new World(scene);
 world.generate(SEED, makeTree);
 const env = createEnvironment(scene, renderer, world);
+// two extra spawn spots for players 3 and 4 (point-mirrored so they're fair); same on every device
+function findSpawn(tx, tz) {
+  for (let r = 0; r < 30; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+    const x = tx + dx, z = tz + dz; if (x < 3 || z < 3 || x > N - 4 || z > N - 4) continue;
+    let ok = world.isLand(x, z);
+    for (let ax = -1; ok && ax <= 1; ax++) for (let az = -1; ok && az <= 1; az++) ok = world.isLand(x + ax, z + az) && !world.solid(x + ax, 0, z + az) && !world.solid(x + ax, 1, z + az) && !world.solid(x + ax, 2, z + az);
+    if (ok) return [cx(x), 0.05, cx(z)];
+  }
+  return SPAWN.h;
+}
+const SPAWNS = { h: SPAWN.h, g: SPAWN.g, c: findSpawn(40, 10), d: findSpawn(N - 1 - 40, N - 1 - 10) };
 
 // fish
 let fishMesh;
@@ -250,13 +271,13 @@ if (url.searchParams.has('host')) { url.searchParams.delete('host'); history.rep
 const S = {
   mode: 'menu', isHost: false, link: null,
   sim: false, practice: false, myId: 'h', names: { h: 'Player 1', g: '' }, chars: { h: 'bear', g: 'seal' },
-  hostChar: LS.get('hostChar', 'bear'), guestChar: LS.get('guestChar', 'seal'), bonus: +LS.get('bonus', '0'),
+  hostChar: LS.get('hostChar', 'bear'), myChar: LS.get('myChar', 'seal'), bonus: +LS.get('bonus', '0'), roster: {}, slot: null, lastKiller: null, poses: {},
   myName: '', theirName: '', yaw: 0, pitch: -0.1, buildMode: false, out: [], sendAcc: 0, shake: 0,
   aiming: false, aimK: 0, sprinting: false, sprintK: 0, strafe: 0, roll: 0, recoil: 0, dip: 0, camInit: false,
 };
 let st = null;
-const P = { h: null, g: null };
-const me = () => P[S.myId], them = () => P[other(S.myId)];
+const P = {};
+const me = () => P[S.myId];
 
 // how big each animal is drawn and where it holds its weapon (model units -> world)
 const AV = { seal: { scale: 1.3, y: 0, held: [-0.78, 0.62, 1.15] }, bear: { scale: 0.95, y: 0, held: [-0.8, 1.55, 1.35] } };
@@ -285,31 +306,34 @@ function makePlayer(id, char, name, local, bot) {
   p.marker = makePingMarker(PAINT_CSS[id], cs.emoji); scene.add(p.marker);
   return p;
 }
+function removePlayer(id) { const p = P[id]; if (!p) return; scene.remove(p.av.holder); if (p.tag) scene.remove(p.tag); scene.remove(p.marker); delete P[id]; }
 function clearPlayers() {
-  for (const id of ['h', 'g']) { const p = P[id]; if (!p) continue; scene.remove(p.av.holder); if (p.tag) scene.remove(p.tag); scene.remove(p.marker); P[id] = null; }
+  for (const id of Object.keys(P)) removePlayer(id);
   for (const pr of projs) scene.remove(pr.m); projs.length = 0;
 }
 const lvl = id => Math.min(3, Math.floor((st ? st.fish[id] : 0) / 3));
-function maxHp(id) { return CHARS[S.chars[id]].hp + (id === 'g' && !S.practice ? st.bonus * 2 : 0) + lvl(id) * 2; }
-function newState(bonus) {
-  return { ph: 'count', cnt: 3.9, tl: C.ROUND, gt: 0, sc: { h: 0, g: 0 }, hp: { h: 0, g: 0 }, mhp: { h: 0, g: 0 }, dead: { h: 0, g: 0 }, inv: { h: C.INV, g: C.INV },
-    snow: { h: C.SNOW_START, g: C.SNOW_START }, fish: { h: 0, g: 0 }, wh: { h: 0, g: 0 }, fa: Array(FISH_N).fill(1), fr: Array(FISH_N).fill(0),
+function maxHp(id) { return CHARS[S.chars[id]].hp + (id !== 'h' && !S.practice ? st.bonus * 2 : 0) + lvl(id) * 2; } // bonus hearts go to the leader's friends
+function newState(bonus, list) {
+  const each = v => Object.fromEntries(list.map(id => [id, v]));
+  return { ids: [...list], ph: 'count', cnt: 3.9, tl: C.ROUND, gt: 0, sc: each(0), hp: each(0), mhp: each(0), dead: each(0), inv: each(C.INV),
+    snow: each(C.SNOW_START), fish: each(0), wh: each(0), fa: Array(FISH_N).fill(1), fr: Array(FISH_N).fill(0),
     ca: CRATES.map(() => 1), cr: CRATES.map(() => 0), oc: [], regen: 0, bonus, win: null, why: '',
-    streak: { h: 0, g: 0 }, hurtT: { h: 9, g: 9 }, rgT: { h: 0, g: 0 }, storm: [] };
+    streak: each(0), hurtT: each(9), rgT: each(0), storm: [] };
 }
 
-function startGame({ myId, chars, names, sim, practice, bonus }) {
+function startGame({ myId, ids: list, chars, names, sim, practice, bonus }) {
   clearPlayers();
-  Object.assign(S, { myId, chars, names, sim, practice, mode: 'game', buildMode: false, aiming: false, aimK: 0, recoil: 0, camInit: false });
+  list = (list || Object.keys(chars)).filter(id => ALL_IDS.includes(id));
+  Object.assign(S, { myId, chars, names, sim, practice, mode: 'game', buildMode: false, aiming: false, aimK: 0, recoil: 0, camInit: false, poses: {}, lastKiller: null });
   splats.clear(); prints.clear(); rings.clear();
   world.generate(SEED, makeTree);
-  st = newState(bonus);
-  for (const id of ['h', 'g']) {
+  st = newState(bonus, list);
+  for (const id of list) {
     const local = id === myId || practice;
     P[id] = makePlayer(id, chars[id], names[id], local, practice && id !== myId);
     st.mhp[id] = st.hp[id] = maxHp(id);
   }
-  for (const id of ['h', 'g']) { const p = P[id]; p.pos.fromArray(SPAWN[id]); p.yaw = Math.atan2(-p.pos.x, -p.pos.z); }
+  for (const id of list) { const p = P[id]; p.pos.fromArray(SPAWNS[id]); p.yaw = Math.atan2(-p.pos.x, -p.pos.z); }
   S.yaw = me().yaw; S.pitch = -0.1;
   buildButtons();
   showScreen(null); $('hud').classList.remove('hidden');
@@ -425,7 +449,7 @@ const camDir = () => camera.getWorldDirection(new V3());
 function aimPoint() {
   const o = camera.position, d = camDir();
   let best = 160; const hit = world.raycast(o, d, 160); if (hit) best = hit.t;
-  const e = them(); if (e && st.dead[e.id] <= 0) { const t = rayBox(o, d, e); if (t !== null && t < best) best = t; }
+  for (const k of foes(S.myId)) { if (!alive(k)) continue; const t = rayBox(o, d, P[k]); if (t !== null && t < best) best = t; }
   return o.clone().addScaledVector(d, best);
 }
 function shoulder(p) {
@@ -462,14 +486,15 @@ function updateProjs(dt) {
     for (let s = 0; s < 3 && !done; s++) {
       const sd = dt / 3;
       pr.vel.y -= wd.grav * sd; pr.pos.addScaledVector(pr.vel, sd); pr.life -= sd;
-      const tgt = P[other(pr.owner)];
-      if (tgt && st.dead[tgt.id] <= 0) {
+      for (const k of foes(pr.owner)) {
+        const tgt = P[k]; if (!alive(k)) continue;
         const w = tgt.cs.w + wd.r;
         if (Math.abs(pr.pos.x - tgt.pos.x) < w && Math.abs(pr.pos.z - tgt.pos.z) < w && pr.pos.y > tgt.pos.y - wd.r && pr.pos.y < tgt.pos.y + tgt.cs.h + wd.r) {
           if (owns(pr)) reportHit(tgt.id, wd.dmg, pr.owner);
           impact(pr, null); done = true; break;
         }
       }
+      if (done) break;
       if (st.oc) for (let k = 0; k < st.oc.length; k++) {
         const o = st.oc[k]; if (o.o === pr.owner) continue;
         const kd = PACK[o.ty || 'o'];
@@ -500,8 +525,7 @@ function impact(pr, cell) {
     const c = cell || [gx(pr.pos.x), gy(pr.pos.y), gx(pr.pos.z)];
     if (pr.w === 'cannon') for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) world.paintBlock(c[0] + x, c[1] + y, c[2] + z, col);
     if (owns(pr)) {
-      const tgt = P[other(pr.owner)];
-      if (cell && tgt && st.dead[tgt.id] <= 0 && tgt.pos.distanceTo(pr.pos) < W[pr.w].splash) reportHit(tgt.id, 2, pr.owner);
+      if (cell) for (const k of foes(pr.owner)) if (alive(k) && P[k].pos.distanceTo(pr.pos) < W[pr.w].splash) reportHit(k, 2, pr.owner);
       const cells = [];
       for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (BREAKABLE.has(world.get(c[0] + x, c[1] + y, c[2] + z))) cells.push([c[0] + x, c[1] + y, c[2] + z]);
       if (cells.length) { if (S.sim) hostBreak(cells); else { cells.forEach(k => world.set(k[0], k[1], k[2], 0)); S.link?.send({ t: 'brk', cells }); } }
@@ -533,7 +557,7 @@ function canPlace(c, skipId) {
   const [x, y, z] = c;
   if (y < -1 || y >= MAXY || world.solid(x, y, z)) return false;
   if (y === -1 && world.isLand(x, z)) return false;
-  for (const id of ['h', 'g']) {
+  for (const id of ids()) {
     const p = P[id]; if (!p || st.dead[id] > 0 || id === skipId) continue;
     const w = p.cs.w;
     if (gx(p.pos.x - w) <= x && x <= gx(p.pos.x + w) && gx(p.pos.z - w) <= z && z <= gx(p.pos.z + w) && gy(p.pos.y + 0.01) <= y && y <= gy(p.pos.y + p.cs.h - 0.01)) return false;
@@ -563,7 +587,7 @@ function hostBreak(cells) { for (const c of cells) if (BREAKABLE.has(world.get(.
 // ---------------------------------------------------------------- rules (host / practice)
 function emitEv(e) { handleEvent(e); if (!S.practice) S.out.push(e); }
 function applyHit(victim, dmg, by, from) {
-  if (!st || st.ph !== 'play' || st.dead[victim] > 0 || st.inv[victim] > 0) return;
+  if (!st || st.ph !== 'play' || !P[victim] || !P[by] || victim === by || st.dead[victim] > 0 || st.inv[victim] > 0) return;
   st.hp[victim] = Math.max(0, st.hp[victim] - dmg); st.hurtT[victim] = 0; st.rgT[victim] = 0;
   const at = P[victim].pos.toArray().map(r2), fr = (from || P[by].pos).toArray().map(r2);
   emitEv({ k: 'hurt', id: victim, by, at, from: fr, dmg });
@@ -583,7 +607,8 @@ function simStorms(dt) {
     if (sm.t <= 0) { st.storm.splice(i, 1); continue; }
     if (sm.drop > 0) continue;
     sm.drop = 0.2;
-    const tgt = P[other(sm.o)]; if (st.dead[tgt.id] > 0) continue;
+    const list = foes(sm.o).filter(alive); if (!list.length) continue;
+    sm.i = ((sm.i || 0) + 1) % list.length; const tgt = P[list[sm.i]];
     const a = Math.random() * Math.PI * 2, d = Math.random() * 6;
     const at = new V3(tgt.pos.x + tgt.vel.x * 0.7 + Math.cos(a) * d, tgt.pos.y, tgt.pos.z + tgt.vel.z * 0.7 + Math.sin(a) * d);
     const o = at.clone().add(new V3((Math.random() - 0.5) * 8, 30, (Math.random() - 0.5) * 8));
@@ -607,7 +632,7 @@ function useWhistle(id) {
   emitEv({ k: 'whistle', id });
 }
 function callBears(id) {
-  const tgt = P[other(id)], from = P[id];
+  const tgt = nearestFoe(id) || nearestFoe(id, null, true), from = P[id]; if (!tgt || !from) return;
   const dir = from.pos.clone().sub(tgt.pos).setY(0); if (dir.lengthSq() < 1) dir.set(1, 0, 0); dir.normalize();
   for (let k = 0; k < C.GANG; k++) {
     const side = (k - 1) * 5;
@@ -622,8 +647,9 @@ function simOrcas(dt) {
     const o = st.oc[i];
     o.life -= dt; o.cd = Math.max(0, o.cd - dt);
     if (o.life <= 0) { st.oc.splice(i, 1); emitEv({ k: 'orcabye', at: o.pos.toArray().map(r2) }); continue; }
-    const tgt = P[other(o.o)], own = P[o.o];
-    const chase = st.dead[tgt.id] <= 0 && !(tgt.under && tgt.pos.distanceTo(o.pos) > 14);
+    const own = P[o.o]; if (!own) { st.oc.splice(i, 1); continue; }
+    const tgt = nearestFoe(o.o, o.pos);
+    const chase = !!tgt && !(tgt.under && tgt.pos.distanceTo(o.pos) > 14);
     const goal = chase ? tgt.pos : own.pos.clone().add(new V3(Math.cos(o.k * 2.1 + st.gt) * 4, 0, Math.sin(o.k * 2.1 + st.gt) * 4));
     const d = goal.clone().sub(o.pos); const flat = Math.hypot(d.x, d.z);
     o.inWater = waterAt(o.pos) && o.pos.y < WATER_Y - 0.1;
@@ -644,7 +670,7 @@ function simRules(dt) {
   if (st.ph === 'count') { st.cnt -= dt; if (st.cnt <= 0) { st.ph = 'play'; emitEv({ k: 'go' }); } return; }
   if (st.ph !== 'play') return;
   st.gt += dt; st.tl -= dt;
-  for (const id of ['h', 'g']) {
+  for (const id of ids()) {
     st.inv[id] = Math.max(0, st.inv[id] - dt);
     if (st.dead[id] > 0) { st.dead[id] -= dt; if (st.dead[id] <= 0) { st.dead[id] = 0; st.mhp[id] = maxHp(id); st.hp[id] = st.mhp[id]; st.inv[id] = C.INV; emitEv({ k: 'respawn', id }); } }
     else {
@@ -653,12 +679,12 @@ function simRules(dt) {
     }
   }
   st.regen += dt;
-  if (st.regen >= C.SNOW_REGEN) { st.regen = 0; for (const id of ['h', 'g']) st.snow[id] = Math.min(C.SNOW_MAX, st.snow[id] + 1); }
+  if (st.regen >= C.SNOW_REGEN) { st.regen = 0; for (const id of ids()) st.snow[id] = Math.min(C.SNOW_MAX, st.snow[id] + 1); }
   for (let i = 0; i < FISH_N; i++) {
     if (!st.fa[i]) { st.fr[i] -= dt; if (st.fr[i] <= 0) st.fa[i] = 1; continue; }
     fishPos(i, st.gt, _fp);
-    for (const id of ['h', 'g']) {
-      const p = P[id]; if (st.dead[id] > 0) continue;
+    for (const id of ids()) {
+      const p = P[id]; if (!p || st.dead[id] > 0) continue;
       if (_fp.distanceTo(_t.copy(p.pos).setY(p.pos.y + p.cs.h / 2)) < 2.1) {
         st.fa[i] = 0; st.fr[i] = C.FISH_RESPAWN; st.fish[id]++;
         const before = st.mhp[id]; st.mhp[id] = maxHp(id); st.hp[id] = Math.min(st.mhp[id], st.hp[id] + C.FISH_HEAL + (st.mhp[id] - before));
@@ -671,8 +697,8 @@ function simRules(dt) {
   for (let i = 0; i < CRATES.length; i++) {
     if (!st.ca[i]) { st.cr[i] -= dt; if (st.cr[i] <= 0) st.ca[i] = 1; continue; }
     const c = CRATES[i];
-    for (const id of ['h', 'g']) {
-      const p = P[id]; if (st.dead[id] > 0) continue;
+    for (const id of ids()) {
+      const p = P[id]; if (!p || st.dead[id] > 0) continue;
       if (Math.hypot(p.pos.x - c.wx, p.pos.z - c.wz) < 2.2 && Math.abs(p.pos.y - c.y) < 3) {
         st.ca[i] = 0; st.cr[i] = C.CRATE_RESPAWN;
         if (c.item === 'whistle') st.wh[id]++;
@@ -683,19 +709,22 @@ function simRules(dt) {
   simOrcas(dt); simStorms(dt);
   if (st.tl <= 0) {
     st.tl = 0;
-    const w = st.sc.h === st.sc.g ? null : st.sc.h > st.sc.g ? 'h' : 'g';
+    const top = Math.max(...ids().map(k => st.sc[k])), lead = ids().filter(k => st.sc[k] === top);
+    const w = lead.length === 1 ? lead[0] : null;
     endRound(w, w ? 'Most splats when time ran out! ⏰' : 'Same score! Rematch? ⏰');
   }
 }
 function endRound(win, why) { st.ph = 'end'; st.win = win; st.why = why; st.oc = []; st.storm = []; emitEv({ k: 'end', win, why, sc: { ...st.sc } }); }
+const roundAll = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, r2(v)]));
 function packState() {
-  return { ph: st.ph, cnt: r2(st.cnt), tl: r2(st.tl), gt: r2(st.gt), sc: st.sc, hp: st.hp, mhp: st.mhp, dead: { h: r2(st.dead.h), g: r2(st.dead.g) }, inv: { h: r2(st.inv.h), g: r2(st.inv.g) },
-    snow: st.snow, fish: st.fish, wh: st.wh, fa: st.fa.join(''), ca: st.ca.join(''), oc: st.oc.map(o => [r2(o.pos.x), r2(o.pos.y), r2(o.pos.z), r2(o.yaw), o.o, o.ty || 'o']), bonus: st.bonus, win: st.win, why: st.why, streak: st.streak, hurtT: { h: r2(st.hurtT.h), g: r2(st.hurtT.g) } };
+  return { ids: st.ids, ph: st.ph, cnt: r2(st.cnt), tl: r2(st.tl), gt: r2(st.gt), sc: st.sc, hp: st.hp, mhp: st.mhp, dead: roundAll(st.dead), inv: roundAll(st.inv),
+    snow: st.snow, fish: st.fish, wh: st.wh, fa: st.fa.join(''), ca: st.ca.join(''), oc: st.oc.map(o => [r2(o.pos.x), r2(o.pos.y), r2(o.pos.z), r2(o.yaw), o.o, o.ty || 'o']), bonus: st.bonus, win: st.win, why: st.why, streak: st.streak, hurtT: roundAll(st.hurtT) };
 }
 function unpackState(m) {
   const prev = st;
   st = { ...m, fa: m.fa.split('').map(Number), ca: m.ca.split('').map(Number), oc: m.oc.map(a => ({ pos: new V3(a[0], a[1], a[2]), yaw: a[3], o: a[4], ty: a[5] })) };
   if (prev && Math.abs(prev.gt - st.gt) < 0.3) st.gt = prev.gt + (st.gt - prev.gt) * 0.2;
+  for (const id of Object.keys(P)) if (!st.ids.includes(id)) removePlayer(id); // someone left the game
 }
 
 // ---------------------------------------------------------------- events (both devices)
@@ -731,7 +760,7 @@ function handleEvent(e) {
     case 'splat': {
       sfx.splat(); if (at) { emit(_t.copy(at).setY(at.y + 1), 90, PAINT[e.by], 10); groundSplat(_t.copy(at).setY(at.y + 0.2), PAINT[e.by], 5); }
       const vp = P[e.id]; if (vp) vp.anim.deadT = 0.0001;
-      if (mine) feed(`💥 ${nameOf(e.by)} splatted you!`);
+      if (mine) { S.lastKiller = e.by; feed(`💥 ${nameOf(e.by)} splatted you!`); }
       else if (e.by === S.myId) {
         feed(`🎨 You splatted ${nameOf(e.id)}!`);
         const hm = $('hitmark'); hm.classList.add('kill'); setTimeout(() => hm.classList.remove('kill'), 500);
@@ -740,7 +769,7 @@ function handleEvent(e) {
       } else feed(`🎨 ${nameOf(e.by)} splatted ${nameOf(e.id)}`);
       break;
     }
-    case 'respawn': { const p = P[e.id]; if (p) { p.anim.spawnT = 0; p.anim.deadT = 0; emit(_t.fromArray(SPAWN[e.id]).setY(1), 30, PAINT[e.id], 5, 0.5); } if (p && p.local) { p.pos.fromArray(SPAWN[e.id]); p.vel.set(0, 0, 0); p.air = p.cs.air; if (mine) S.yaw = Math.atan2(-p.pos.x, -p.pos.z); } break; }
+    case 'respawn': { const p = P[e.id]; if (p) { p.anim.spawnT = 0; p.anim.deadT = 0; emit(_t.fromArray(SPAWNS[e.id]).setY(1), 30, PAINT[e.id], 5, 0.5); } if (p && p.local) { p.pos.fromArray(SPAWNS[e.id]); p.vel.set(0, 0, 0); p.air = p.cs.air; if (mine) S.yaw = Math.atan2(-p.pos.x, -p.pos.z); } break; }
     case 'eat': {
       if (at) emit(at, 10, 0xffb84d, 3);
       if (mine) { sfx.eat(); if (e.wh) { sfx.pickup(); toast('🎶 Orca Whistle earned! Tap 🎶 to call the pack!', 2400); } else if (e.up) toast('Chonkier! +1 ❤️ 🍩', 1500); else toast('Yum! 🐟', 800); }
@@ -760,11 +789,12 @@ function handleEvent(e) {
     case 'streak': {
       sfx.mega();
       if (e.reward === 'whistle') { if (mine) medal('ORCA PACK READY!', '🎶 3 splats in a row: tap 🎶'); else feed(`🎶 ${nameOf(e.id)} earned an Orca Whistle!`); }
-      else if (e.reward === 'storm') { if (mine) medal('ICE STORM!', '🌨️ 4 in a row: giant ice is falling on them!'); else { toast('🌨️ ICE STORM! Keep moving!', 2600); S.shake = 0.3; } sfx.bomb(); }
+      else if (e.reward === 'storm') { if (mine) medal('ICE STORM!', '🌨️ 4 in a row: giant ice is falling on everyone else!'); else { toast('🌨️ ICE STORM! Keep moving!', 2600); S.shake = 0.3; } sfx.bomb(); }
       else { if (mine) medal('POLAR BEAR GANG!', '🐻🐻🐻 5 in a row: the bears are coming!'); else { toast('🐻🐻🐻 POLAR BEAR GANG! RUN!', 2800); S.shake = 0.35; } sfx.bomb(); }
       break;
     }
     case 'drop': { spawnProj(e.id, 'storm', e.o, e.v, true); const a = e.at; rings.add(a[0], a[1] + 0.06, a[2], 3, 3, 0xff4060, RING_TEX, 0, 0.9, 1.1); break; }
+    case 'left': { if (st) { st.ids = st.ids.filter(k => k !== e.id); } delete S.poses[e.id]; removePlayer(e.id); feed(`👋 ${e.name || 'A player'} left the game`); break; }
     case 'end': showEnd(e); break;
   }
 }
@@ -774,7 +804,8 @@ function botThink(p, dt) {
   const B = p.brain || (p.brain = { strafe: 1, t: 0, stuck: 0, lastHp: 99, buildT: 0 });
   const inp = { mx: 0, my: 0, jump: false, down: false };
   if (st.dead[p.id] > 0) { physics(p, inp, dt); return; }
-  const tgt = P[other(p.id)];
+  const tgt = nearestFoe(p.id) || foes(p.id).map(k => P[k])[0];
+  if (!tgt) { physics(p, inp, dt); return; }
   B.t -= dt; B.buildT -= dt; if (B.t <= 0) { B.t = 1.5 + Math.random() * 2; B.strafe = -B.strafe; }
   const eye = p.pos.clone(); eye.y += p.cs.eye;
   const te = tgt.pos.clone(); te.y += tgt.cs.h * 0.6;
@@ -788,7 +819,7 @@ function botThink(p, dt) {
   const lowHp = st.hp[p.id] <= 4;
   if (st.hp[p.id] < B.lastHp) { B.strafe = -B.strafe; B.t = 1 + Math.random(); if (Math.random() < 0.5) B.hop = 0.2; }
   if (lowHp && !goal) { let best = 70; for (let i = 0; i < FISH_N; i++) if (st.fa[i]) { fishPos(i, st.gt, _fp); const d = _fp.distanceTo(p.pos); if (d < best) { best = d; goal = _fp.clone(); } } }
-  if (lowHp && !goal && dist < 20) goal = new V3().fromArray(SPAWN[p.id]);
+  if (lowHp && !goal && dist < 20) goal = new V3().fromArray(SPAWNS[p.id]);
   if (!goal) {
     if (los && dist < 30) { rightVec(p.yaw, _r); goal = p.pos.clone().addScaledVector(_r, B.strafe * 6).addScaledVector(to.clone().setY(0).normalize(), dist > 16 ? 5 : dist < 9 ? -5 : 0); }
     else goal = tgt.pos.clone();
@@ -926,7 +957,7 @@ function doAction(a) {
     p.digCd = 0.2; const bt = buildTarget(); if (bt.dig) requestBlock(p.id, bt.dig, 0); return;
   }
   if (a === 'abil') {
-    if (p.char === 'bear') { if (p.abilCd <= 0) { p.abilCd = 15; p.sniffT = 4; sfx.sniff(); toast('👃 Sniff sniff… found them!', 1200); if (!S.practice) S.link?.send({ t: 'fx', k: 'sniff' }); } }
+    if (p.char === 'bear') { if (p.abilCd <= 0) { p.abilCd = 15; p.sniffT = 4; sfx.sniff(); toast('👃 Sniff sniff… found them!', 1200); if (!S.practice) S.link?.send({ t: 'fx', k: 'sniff', id: S.myId }); } }
     else if (p.slideCd <= 0) { p.slideT = 0.7; p.slideCd = 3.5; sfx.whoosh(); }
     return;
   }
@@ -937,8 +968,7 @@ function bearSwipe(p) {
   fwdVec(p.yaw, 0, _f);
   const front = p.pos.clone().addScaledVector(_f, 1.8); front.y += 1;
   emit(front, 12, 0xffffff, 4);
-  const t = P[other(p.id)];
-  if (st.dead[t.id] <= 0 && t.pos.distanceTo(p.pos) < 3.6 && _f.dot(t.pos.clone().sub(p.pos).setY(0).normalize()) > 0.3) reportHit(t.id, 2, p.id);
+  for (const k of foes(p.id)) { const t = P[k]; if (alive(k) && t.pos.distanceTo(p.pos) < 3.6 && _f.dot(t.pos.clone().sub(p.pos).setY(0).normalize()) > 0.3) reportHit(k, 2, p.id); }
   (st.oc || []).forEach((o, i) => { if (o.o !== p.id && o.pos.distanceTo(p.pos) < 3.6) reportOrcaHit(i); });
   for (const dy of [0.3, 2.3]) { const c = [gx(front.x), gy(p.pos.y + dy), gx(front.z)]; if (BREAKABLE.has(world.get(...c))) requestBlock(p.id, c, 0); }
 }
@@ -1174,18 +1204,23 @@ function drawRadar() {
   g.save(); g.translate(-px, -pz); g.drawImage(radarBase, 0, 0); g.restore();
   const dot = (x, z, r, col) => { g.fillStyle = col; g.beginPath(); g.arc(x - px, z - pz, r, 0, Math.PI * 2); g.fill(); };
   CRATES.forEach((c, i) => { if (st.ca[i]) dot(c.x + 0.5, c.z + 0.5, 1.1, c.item === 'whistle' ? '#ffcc33' : c.item === 'cannon' ? '#9b6be8' : '#d99a45'); });
-  const e = them();
-  if (e && st.dead[e.id] <= 0 && (e.revealT > 0 || p.sniffT > 0)) dot((e.pos.x + HW) / CELL, (e.pos.z + HW) / CELL, 1.6, '#ff2d55');
+  for (const k of foes(S.myId)) { const e = P[k]; if (alive(k) && (e.revealT > 0 || p.sniffT > 0)) dot((e.pos.x + HW) / CELL, (e.pos.z + HW) / CELL, 1.6, PAINT_CSS[k]); }
   (st.oc || []).forEach(o => dot((o.pos.x + HW) / CELL, (o.pos.z + HW) / CELL, 0.9, PAINT_CSS[o.o]));
   g.restore();
   g.fillStyle = PAINT_CSS[S.myId]; g.strokeStyle = '#000'; g.lineWidth = 1.5;
   g.beginPath(); g.moveTo(R, R - 9); g.lineTo(R - 6, R + 6); g.lineTo(R + 6, R + 6); g.closePath(); g.fill(); g.stroke();
 }
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const shortName = id => { const n = nameOf(id); return n.length > 7 ? n.slice(0, 6) + '…' : n; };
 function hearts(hp, max) { let s = ''; for (let i = 0; i < max; i += 2) s += hp >= i + 2 ? '❤️' : hp === i + 1 ? '💗' : '🤍'; return s; }
 function updateHUD(dt) {
-  const p = me(), id = S.myId, oid = other(id);
+  const p = me(), id = S.myId;
   const m = Math.max(0, Math.ceil(st.tl)); $('pTimer').textContent = `⏱ ${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
-  $('pScore').textContent = `${CHARS[S.chars[id]].emoji} ${S.names[id] || 'You'} ${st.sc[id]}  –  ${st.sc[oid]} ${nameOf(oid)} ${CHARS[S.chars[oid]].emoji}`;
+  const others = foes(id);
+  const sTxt = others.length === 1
+    ? `${CHARS[S.chars[id]].emoji} ${S.names[id] || 'You'} ${st.sc[id]}  –  ${st.sc[others[0]]} ${nameOf(others[0])} ${CHARS[S.chars[others[0]]].emoji}`
+    : [id, ...others].sort((a, b) => st.sc[b] - st.sc[a]).map(k => `<span style="color:${PAINT_CSS[k]}">${k === id ? '⭐' : ''}${esc(shortName(k))}</span> ${st.sc[k]}`).join('  ·  ');
+  if ($('pScore')._t !== sTxt) { if (others.length === 1) $('pScore').textContent = sTxt; else $('pScore').innerHTML = sTxt; $('pScore')._t = sTxt; }
   $('pHearts').textContent = hearts(st.hp[id], st.mhp[id]);
   $('pSnow').textContent = `🧱 ${st.snow[id]}  🐟 ${st.fish[id]}` + (st.streak?.[id] ? `  🔥 ${st.streak[id]}` : '');
   const frac = st.hp[id] / Math.max(1, st.mhp[id]);
@@ -1199,7 +1234,7 @@ function updateHUD(dt) {
   const cdEl = $('countdown');
   if (st.ph === 'count') { const n = Math.ceil(st.cnt); cdEl.textContent = n > 3 ? '' : n; if (n !== lastCount && n <= 3 && n > 0) sfx.tick(); lastCount = n; } else cdEl.textContent = '';
   const dead = st.dead[id] > 0; $('deadScreen').classList.toggle('hidden', !dead);
-  if (dead) { $('deadSub').textContent = `Back in ${Math.ceil(st.dead[id])}…`; $('deadScreen').style.background = PAINT_CSS[oid] + '44'; }
+  if (dead) { $('deadSub').textContent = `Back in ${Math.ceil(st.dead[id])}…`; $('deadScreen').style.background = (PAINT_CSS[S.lastKiller] || '#ff4fb0') + '44'; }
   const fireB = document.querySelector('.abtn[data-a=fire]');
   if (fireB) {
     const ic = S.buildMode ? '🧱' : W[p.weapon].icon, lb = S.buildMode ? 'Place' : p.weapon === 'snow' ? 'Throw' : 'Fire';
@@ -1212,15 +1247,16 @@ function updateHUD(dt) {
   const wb = document.querySelector('.abtn[data-a=whistle]'); if (wb) wb.style.display = st.wh[id] > 0 ? '' : 'none';
   const db = document.querySelector('.abtn[data-a=down]'); if (db) db.style.display = p.inWater ? '' : 'none';
   $('crosshair').style.display = dead ? 'none' : '';
-  p.revealT = Math.max(0, p.revealT - dt); const e = them(); e.revealT = Math.max(0, e.revealT - dt);
+  for (const k of ids()) if (P[k]) P[k].revealT = Math.max(0, P[k].revealT - dt);
   drawRadar();
 }
 function showEnd(e) {
   (e.win === S.myId ? sfx.win : sfx.lose)();
   $('endBig').textContent = e.win ? `${CHARS[S.chars[e.win]].emoji} ${nameOf(e.win)} WINS!` : "🤝 It's a tie!";
   $('endWhy').textContent = e.why;
-  $('endStats').textContent = `Splats: ${nameOf('h')} ${e.sc.h} · ${nameOf('g')} ${e.sc.g}`;
+  $('endStats').textContent = 'Splats: ' + Object.keys(e.sc).sort((a, b) => e.sc[b] - e.sc[a]).map(k => `${CHARS[S.chars[k]]?.emoji || ''} ${nameOf(k)} ${e.sc[k]}`).join(' · ');
   const can = S.isHost || S.practice;
+  $('btnSwap').classList.toggle('hidden', !S.practice);
   $('endButtons').classList.toggle('hidden', !can); $('endWait').classList.toggle('hidden', can);
   $('endScreen').classList.remove('hidden');
   if (document.pointerLockElement) document.exitPointerLock();
@@ -1229,44 +1265,80 @@ function showEnd(e) {
 // ---------------------------------------------------------------- networking glue
 function netSend(dt) {
   S.sendAcc += dt; if (S.sendAcc < 0.05 || S.practice || !S.link) return; S.sendAcc = 0;
-  if (S.isHost) { S.link.send({ t: 's', p: poseOf(me()), s: packState(), ev: S.out }); S.out = []; }
+  if (S.isHost) { S.poses.h = poseOf(me()); S.link.send({ t: 's', p: S.poses, s: packState(), ev: S.out }); S.out = []; }
   else S.link.send({ t: 'p', p: poseOf(me()) });
 }
+// who is in the room right now (leader + friends connected), in slot order
+function roomIds() { return ['h', ...GUEST_SLOTS.filter(id => S.link?.ids?.().includes(id) && S.roster[id])]; }
 function hostStart() {
-  if (!S.link?.connected) return;
-  const chars = { h: S.hostChar, g: S.guestChar }, names = { h: S.myName || 'Player 1', g: S.theirName || 'Player 2' };
+  const list = roomIds(); if (list.length < 2) return;
+  const chars = { h: S.hostChar }, names = { h: S.myName || 'Leader' };
+  for (const id of list.slice(1)) { chars[id] = S.roster[id].char || 'seal'; names[id] = S.roster[id].name || `Player ${ALL_IDS.indexOf(id) + 1}`; }
   S.out = [];
-  S.link.send({ t: 'start', chars, names, bonus: S.bonus });
-  startGame({ myId: 'h', chars, names, sim: true, practice: false, bonus: S.bonus });
+  S.link.send({ t: 'start', ids: list, chars, names, bonus: S.bonus });
+  startGame({ myId: 'h', ids: list, chars, names, sim: true, practice: false, bonus: S.bonus });
 }
 function onAnyData(m) {
-  if (m.t === 'shot') { if (S.mode === 'game' && !S.practice && st && m.id !== S.myId) { spawnProj(m.id, m.w, m.o, m.v); playShot(m.w); } return true; }
-  if (m.t === 'fx') { if (m.k === 'sniff' && S.mode === 'game') { sfx.sniff(); toast('👃 The bear is sniffing you out!', 1800); } return true; }
+  if (m.t === 'shot') { if (S.mode === 'game' && !S.practice && st && m.id !== S.myId && P[m.id]) { spawnProj(m.id, m.w, m.o, m.v); playShot(m.w); } return true; }
+  if (m.t === 'fx') { if (m.k === 'sniff' && S.mode === 'game' && m.id !== S.myId) { sfx.sniff(); toast('👃 A bear is sniffing you out!', 1800); } return true; }
   return false;
 }
-function onHostData(m) {
-  if (onAnyData(m)) return;
-  const live = S.mode === 'game' && !S.practice && st;
-  if (m.t === 'hello') { const first = !S.theirName; S.theirName = (m.name || 'Player 2').slice(0, 12); if (first) sfx.bell(); refreshLobby(); }
-  else if (m.t === 'p') { if (live) setNet(P.g, m.p); }
-  else if (m.t === 'hit') { if (live) applyHit(m.v, m.dmg, 'g'); }
-  else if (m.t === 'blk') { if (live) hostBlock('g', m.c, m.b); }
+function onHostData(m, from) {
+  // shots and sniffs from one friend go on to all the others
+  if (m.t === 'shot' || m.t === 'fx') { m.id = from; S.link.sendExcept(from, m); onAnyData(m); return; }
+  const live = S.mode === 'game' && !S.practice && st && st.ids.includes(from);
+  if (m.t === 'hello') {
+    const first = !S.roster[from];
+    S.roster[from] = { name: String(m.name || '').slice(0, 12), char: CHARS[m.char] ? m.char : 'seal' };
+    if (first) sfx.bell();
+    refreshLobby(); sendLobby();
+  }
+  else if (m.t === 'p') { if (live) { setNet(P[from], m.p); S.poses[from] = m.p; } }
+  else if (m.t === 'hit') { if (live) applyHit(m.v, m.dmg, from); }
+  else if (m.t === 'blk') { if (live) hostBlock(from, m.c, m.b); }
   else if (m.t === 'brk') { if (live) hostBreak(m.cells); }
   else if (m.t === 'ho') { if (live) hitOrca(m.i); }
-  else if (m.t === 'whistle') { if (live) useWhistle('g'); }
+  else if (m.t === 'whistle') { if (live) useWhistle(from); }
 }
 function onGuestData(m) {
-  if (m.t === 'full') { S.fullT = performance.now(); setGuestStatus('🚫 That game already has 2 players. Waiting for a free spot…'); return; }
+  if (m.t === 'full') { S.fullT = performance.now(); setGuestStatus('🚫 This room already has 4 players. Waiting for a free spot…'); return; }
   if (onAnyData(m)) return;
-  if (m.t === 'start') { S.theirName = m.names.h; startGame({ myId: 'g', chars: m.chars, names: m.names, sim: false, practice: false, bonus: m.bonus }); }
+  if (m.t === 'start') {
+    if (!S.slot || !m.ids.includes(S.slot)) { setGuestStatus('⏳ A game is on. You\'ll join the next round!', true); return; }
+    startGame({ myId: S.slot, ids: m.ids, chars: m.chars, names: m.names, sim: false, practice: false, bonus: m.bonus });
+  }
   else if (m.t === 's') {
     if (S.mode !== 'game' || S.practice || !st) return;
-    setNet(P.h, m.p); unpackState(m.s);
+    unpackState(m.s);
+    for (const [id, pose] of Object.entries(m.p || {})) if (id !== S.myId) setNet(P[id], pose);
     for (const e of m.ev || []) handleEvent(e);
-  } else if (m.t === 'lobby') { const n = m.name && m.name !== 'Your friend' ? m.name : ''; S.theirName = n || 'Your friend'; if (S.mode === 'game' && !S.practice) leaveGame(); setGuestStatus(n ? `✅ You're in with ${n}! ${n} is the leader and picks the animals. Waiting for Start…` : '✅ You\'re in! Your friend is the leader and picks the animals. Waiting for Start…', true); }
+  } else if (m.t === 'lobby') {
+    S.slot = m.you || S.slot; S.lobby = m;
+    if (S.mode === 'game' && !S.practice && !m.ingame) leaveGame();
+    renderPlayers($('gPlayers'), m.players);
+    const n = m.leader && m.leader !== 'Your friend' ? m.leader : 'Your friend';
+    if (m.ingame && S.mode !== 'game') setGuestStatus(`⏳ ${n} is in a game. You'll join the next round!`, true);
+    else if (S.mode !== 'game') setGuestStatus(`✅ You're in! ${n} is the leader and presses Start. Pick your animal below.`, true);
+  }
 }
 const setNet = (p, pose) => { if (p) p.net = { ...pose, t: performance.now() }; };
-function sendHello() { S.link?.send({ t: 'hello', name: S.myName }); }
+function sendHello() { S.link?.send({ t: 'hello', name: S.myName, char: S.myChar }); }
+// the leader tells every friend who is in the room (and which slot they are)
+function sendLobby() {
+  if (!S.isHost || !S.link) return;
+  const players = roomIds().map(id => ({ id, name: id === 'h' ? (S.myName || 'Leader') : S.roster[id].name || `Player ${ALL_IDS.indexOf(id) + 1}`, char: id === 'h' ? S.hostChar : S.roster[id].char }));
+  for (const id of S.link.ids()) S.link.sendTo(id, { t: 'lobby', you: id, leader: S.myName || 'Your friend', players, ingame: S.mode === 'game' && !S.practice });
+}
+function renderPlayers(el, players) {
+  if (!el) return;
+  el.innerHTML = '';
+  for (const pl of players || []) {
+    const d = document.createElement('div'); d.className = 'plr';
+    d.style.borderColor = PAINT_CSS[pl.id];
+    d.textContent = `${CHARS[pl.char]?.emoji || '🦭'} ${pl.name || 'Player'}${pl.id === 'h' ? ' ⭐' : ''}${pl.id === (S.isHost ? 'h' : S.slot) ? ' (you)' : ''}`;
+    el.appendChild(d);
+  }
+}
 
 // ---------------------------------------------------------------- lobby screens
 function showScreen(id) { ['hostLobby', 'guestLobby', 'noInvite'].forEach(s => $(s).classList.toggle('hidden', s !== id)); $('menus').classList.toggle('hidden', !id); }
@@ -1278,15 +1350,15 @@ function refreshLobby() {
   document.querySelectorAll('.roomCode').forEach(el => (el.textContent = (S.code || '').toUpperCase()));
   document.querySelectorAll('.printLink').forEach(a => (a.href = 'print.html?room=' + S.code));
   drawQr($(S.isHost ? 'qr' : 'qr2'));
+  document.querySelectorAll('#segMyChar button').forEach(b => b.classList.toggle('on', b.dataset.c === S.myChar));
   if (!S.isHost) return;
   document.querySelectorAll('#segHostChar button').forEach(b => b.classList.toggle('on', b.dataset.c === S.hostChar));
-  document.querySelectorAll('#segGuestChar button').forEach(b => b.classList.toggle('on', b.dataset.c === S.guestChar));
   document.querySelectorAll('#segBonus button').forEach(b => b.classList.toggle('on', +b.dataset.b === S.bonus));
-  document.querySelectorAll('.guestNameLbl').forEach(el => (el.textContent = S.theirName || 'Your friend'));
-  const ok = S.link?.connected, hs = $('hStatus');
-  hs.textContent = ok ? `🦭 ${S.theirName || 'Your friend'} is here! Pick the animals and press Start.` : S.hostState === 'open' ? '⏳ Waiting for a friend. They scan the QR code or open Seal Hunt.' : 'Opening the room…';
-  hs.classList.toggle('ready', !!ok);
-  $('btnStart').disabled = !ok;
+  const list = roomIds(), n = list.length - 1, hs = $('hStatus');
+  renderPlayers($('hPlayers'), list.map(id => ({ id, name: id === 'h' ? (S.myName || 'You') : S.roster[id].name || `Player ${ALL_IDS.indexOf(id) + 1}`, char: id === 'h' ? S.hostChar : S.roster[id].char })));
+  hs.textContent = n >= 3 ? '🎉 4 players! The room is full. Press Start!' : n >= 1 ? `🦭 ${n + 1} players here. Press Start, or wait for more (up to 4).` : S.hostState === 'open' ? '⏳ Waiting for friends. They scan the QR code or open Seal Hunt.' : 'Opening the room…';
+  hs.classList.toggle('ready', n >= 1);
+  $('btnStart').disabled = n < 1;
 }
 function drawQr(cv) {
   if (!cv || !S.code || typeof qrcode !== 'function') return;
@@ -1302,12 +1374,12 @@ function showLobby() {
   if (S.mode === 'game') return;
   if (!S.code) showScreen('noInvite'); else showScreen(S.isHost ? 'hostLobby' : 'guestLobby');
   refreshLobby();
-  if (S.isHost && S.link?.connected) S.link.send({ t: 'lobby', name: S.myName || 'Your friend' });
+  sendLobby();
 }
 function newCode() { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; let c = ''; for (let i = 0; i < 5; i++) c += a[Math.floor(Math.random() * a.length)]; return c; }
 // room negotiation: try to lead; if someone already leads, join them; if the leader goes away, try to lead again
 let roomTry = 0;
-function dropLink() { const l = S.link; S.link = null; S.theirName = ''; try { l?.close(); } catch (e) { /* gone */ } }
+function dropLink() { const l = S.link; S.link = null; S.roster = {}; S.slot = null; try { l?.close(); } catch (e) { /* gone */ } }
 function enterRoom(code) {
   S.code = cleanCode(code); LS.set('room', S.code);
   try { history.replaceState(null, '', inviteUrl()); } catch (e) { /* */ } // keeps the room in the address, so Add to Home Screen remembers it
@@ -1319,9 +1391,16 @@ function leadRoom() {
   const link = hostRoom(S.code, {
     onTaken: () => { if (t === roomTry) followRoom(); },
     onStatus: s => { if (t !== roomTry) return; S.hostState = s; refreshLobby(); },
-    onConn: () => { if (t !== roomTry) return; sfx.bell(); refreshLobby(); link.send({ t: 'lobby', name: S.myName || 'Your friend' }); },
-    onData: m => { if (t === roomTry) onHostData(m); },
-    onClose: () => { if (t !== roomTry) return; S.theirName = ''; refreshLobby(); if (S.mode === 'game' && !S.practice) { toast('Your friend left the game'); setTimeout(leaveGame, 1500); } },
+    onConn: () => { if (t !== roomTry) return; refreshLobby(); sendLobby(); },
+    onData: (m, from) => { if (t === roomTry) onHostData(m, from); },
+    onClose: id => {
+      if (t !== roomTry) return;
+      const name = S.roster[id]?.name; delete S.roster[id]; refreshLobby(); sendLobby();
+      if (S.mode === 'game' && !S.practice && st && st.ids.includes(id)) {
+        emitEv({ k: 'left', id, name });
+        if (st.ids.length < 2) { toast('Everyone else left the game'); setTimeout(leaveGame, 1500); }
+      }
+    },
   });
   S.link = link; showLobby();
 }
@@ -1331,7 +1410,7 @@ function followRoom() {
   S.link = joinRoom(S.code, {
     onEmpty: () => { const go = () => { if (t !== roomTry) return; if (S.mode === 'game') { setTimeout(go, 800); return; } leadRoom(); }; setTimeout(go, 200 + Math.random() * 1200); },
     onStatus: s => { if (t === roomTry && !S.link?.connected) setGuestStatus(s === 'offline' ? 'No internet? Trying again…' : '🔍 Joining the room…'); },
-    onOpen: () => { if (t !== roomTry) return; sfx.bell(); sendHello(); setGuestStatus('✅ Joined! Waiting for the leader to press Start…', true); },
+    onOpen: () => { if (t !== roomTry) return; sfx.bell(); sendHello(); setGuestStatus('✅ Joined! Pick your animal below.', true); },
     onData: m => { if (t === roomTry) onGuestData(m); },
     onClose: () => { if (t !== roomTry) return; setGuestStatus('🔍 Your friend left… looking again'); if (S.mode === 'game' && !S.practice) { toast('Lost connection'); setTimeout(leaveGame, 1200); } },
   });
@@ -1350,10 +1429,10 @@ document.querySelectorAll('.newRoomBtn').forEach(b => (b.onclick = () => {
 }));
 document.querySelectorAll('.joinOtherBtn').forEach(b => (b.onclick = () => { $('joinPick').classList.remove('hidden'); setTimeout(() => $('joinPick').querySelector('input').focus(), 50); }));
 document.querySelectorAll('.codeForm').forEach(f => (f.onsubmit = e => { e.preventDefault(); joinCode(f.querySelector('input').value); f.querySelector('input').value = ''; }));
-$('hName').addEventListener('input', e => { S.myName = e.target.value.trim(); LS.set('name', S.myName); $('gName').value = S.myName; if (S.isHost && S.link?.connected) S.link.send({ t: 'lobby', name: S.myName || 'Your friend' }); });
+$('hName').addEventListener('input', e => { S.myName = e.target.value.trim(); LS.set('name', S.myName); $('gName').value = S.myName; refreshLobby(); sendLobby(); });
 $('gName').addEventListener('input', e => { S.myName = e.target.value.trim(); LS.set('name', S.myName); $('hName').value = S.myName; if (!S.isHost) sendHello(); });
-document.querySelectorAll('#segHostChar button').forEach(b => (b.onclick = () => { S.hostChar = b.dataset.c; LS.set('hostChar', S.hostChar); refreshLobby(); }));
-document.querySelectorAll('#segGuestChar button').forEach(b => (b.onclick = () => { S.guestChar = b.dataset.c; LS.set('guestChar', S.guestChar); refreshLobby(); }));
+document.querySelectorAll('#segHostChar button').forEach(b => (b.onclick = () => { S.hostChar = b.dataset.c; LS.set('hostChar', S.hostChar); refreshLobby(); sendLobby(); }));
+document.querySelectorAll('#segMyChar button').forEach(b => (b.onclick = () => { S.myChar = b.dataset.c; LS.set('myChar', S.myChar); refreshLobby(); sendHello(); }));
 document.querySelectorAll('#segBonus button').forEach(b => (b.onclick = () => { S.bonus = +b.dataset.b; LS.set('bonus', S.bonus); refreshLobby(); }));
 $('btnInvite').onclick = async () => {
   unlockAudio();
@@ -1368,8 +1447,8 @@ document.querySelectorAll('.practiceBtn').forEach(b => (b.onclick = () => { unlo
 document.querySelectorAll('.howBtn').forEach(b => (b.onclick = () => $('howTo').classList.remove('hidden')));
 document.querySelectorAll('.closeModal').forEach(b => (b.onclick = () => b.closest('.modal').classList.add('hidden')));
 function startPractice(botChar, myChar) {
-  const mine = myChar || (S.isHost ? S.hostChar : 'seal');
-  startGame({ myId: 'h', chars: { h: mine, g: botChar }, names: { h: S.myName || 'You', g: 'Robo-' + CHARS[botChar].name.replace(' ', '-') }, sim: true, practice: true, bonus: 0 });
+  const mine = myChar || (S.isHost ? S.hostChar : S.myChar);
+  startGame({ myId: 'h', ids: ['h', 'g'], chars: { h: mine, g: botChar }, names: { h: S.myName || 'You', g: 'Robo-' + CHARS[botChar].name.replace(' ', '-') }, sim: true, practice: true, bonus: 0 });
 }
 document.querySelectorAll('[data-bot]').forEach(b => (b.onclick = () => startPractice(b.dataset.bot)));
 $('btnPause').onclick = () => {
@@ -1380,10 +1459,7 @@ $('btnPause').onclick = () => {
 $('btnResume').onclick = () => $('pause').classList.add('hidden');
 $('btnQuit').onclick = () => leaveGame();
 $('btnAgain').onclick = () => (S.practice ? startPractice(S.chars.g, S.chars.h) : hostStart());
-$('btnSwap').onclick = () => {
-  if (S.practice) return startPractice(S.chars.h, S.chars.g);
-  [S.hostChar, S.guestChar] = [S.guestChar, S.hostChar]; LS.set('hostChar', S.hostChar); LS.set('guestChar', S.guestChar); hostStart();
-};
+$('btnSwap').onclick = () => { if (S.practice) startPractice(S.chars.h, S.chars.g); };
 $('btnToLobby').onclick = () => leaveGame();
 
 // ---------------------------------------------------------------- main loop
@@ -1391,16 +1467,16 @@ let last = performance.now(), TT = 0;
 function tick(dt) {
   TT += dt;
   if (S.mode !== 'game' || !st || !me()) { menuCamera(TT); animateFish(TT); animateWorld(TT, dt); updateParticles(dt); return; }
-  if (!S.sim) for (const id of ['h', 'g']) st.inv[id] = Math.max(0, st.inv[id] - dt);
+  if (!S.sim) for (const id of ids()) st.inv[id] = Math.max(0, st.inv[id] - dt);
   if (!S.sim && st.ph === 'play') st.gt += dt;
   physics(me(), localInput(dt), dt);
-  const o = them();
-  if (S.practice) botThink(o, dt); else updateRemote(o, dt);
+  for (const k of foes(S.myId)) { if (S.practice) botThink(P[k], dt); else updateRemote(P[k], dt); }
   if (S.sim) simRules(dt);
-  if (!st) return;
+  if (!st || !me()) return;
   updateProjs(dt);
   netSend(dt);
-  animatePlayer(me(), TT, dt); animatePlayer(o, TT, dt); updateFx(dt);
+  for (const k of ids()) if (P[k]) animatePlayer(P[k], TT, dt);
+  updateFx(dt);
   animateFish(st.gt); animateWorld(TT, dt); updateParticles(dt); updateCamera(dt); updateBuildGhost(); updateHUD(dt);
 }
 function advance(now) {

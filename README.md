@@ -1,4 +1,4 @@
-# Seal Hunt 🦭 vs 🐋
+# Seal Hunt 🦭 vs 🐻 (2–4 players)
 
 A two-player hide-and-chase game for iPad or laptop. One player is a chubby seal, the other is an orca hunting her under the sea ice.
 
@@ -8,7 +8,7 @@ A two-player hide-and-chase game for iPad or laptop. One player is a chubby seal
 - No links to send: the leader's screen and the waiting screen both show the room's QR code.
 - **Kids can't change rooms by tapping.** Once a device is in a room, the only way to switch is to scan a different QR code. (A brand-new device with no room can make one or type a code.)
 - Pinch-zoom and double-tap zoom are blocked; if a page ever gets zoomed it snaps back.
-- **Two players per room at a time.** A third device sees "already has 2 players" and waits; it never kicks out a player.
+- **Up to 4 players per room**, everyone against everyone. Each player picks their own animal on their own screen; the leader presses Start once 2+ are in. A 5th device sees "already has 4 players" and waits for a free spot. Someone who joins mid-game plays from the next round. If a player leaves mid-game, the others keep playing.
 - Devices from before rooms keep their old code as their room, so old invite links still work.
 - On a phone held upright, the game asks you to turn it sideways (tap to skip).
 
