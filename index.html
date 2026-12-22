@@ -12,7 +12,7 @@
 <link rel="icon" href="icon-512.png">
 <link rel="manifest" href="manifest.json">
 <title>Seal Hunt</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -20,6 +20,7 @@
 } }
 </script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 </head>
 <body>
 <div id="game"></div>
@@ -30,13 +31,21 @@
 
   <section id="hostLobby" class="screen hidden">
     <div class="card">
-      <label class="row">Your name <input id="hName" maxlength="12" autocomplete="off"></label>
+      <label class="row">Your name <input id="hName" maxlength="12" autocomplete="off" placeholder="Type your name"></label>
       <div class="row">Game code <b id="hCode" class="code"></b> <button id="btnNewCode" class="small ghost">new code</button></div>
       <div class="row gap">
         <button id="btnInvite" class="btn">📨 Send invite</button>
         <button id="btnCopy" class="btn ghost">🔗 Copy link</button>
       </div>
       <div id="hStatus" class="status">Starting up…</div>
+    </div>
+    <div class="card qrCard">
+      <div class="seg" id="segQr">
+        <button data-q="join" class="on">📷 Scan to join me</button>
+        <button data-q="get">📲 Scan to get the game</button>
+      </div>
+      <canvas id="qr" width="232" height="232"></canvas>
+      <div id="qrNote" class="tip">Open the <b>Camera</b> app on the other iPad or iPhone and point it here.</div>
     </div>
     <div class="card">
       <div class="lbl">You play</div>
@@ -61,6 +70,7 @@
     <button id="btnStart" class="btn big" disabled>▶ Start game</button>
     <button class="btn ghost practiceBtn">🤖 Practice vs robot</button>
     <button class="btn ghost howBtn">❓ How to play</button>
+    <button class="btn ghost small joinOtherBtn">🔑 Join a friend's game instead</button>
   </section>
 
   <section id="guestLobby" class="screen hidden">
@@ -71,14 +81,36 @@
     <button class="btn ghost practiceBtn">🤖 Practice while you wait</button>
     <button class="btn ghost howBtn">❓ How to play</button>
     <p class="tip">Tip: tap <b>Share</b> → <b>Add to Home Screen</b> so Seal Hunt is one tap away. When the host opens the game, this screen lights up by itself.</p>
+    <button class="btn ghost small hostMineBtn">🏠 Host my own game instead</button>
+    <button class="btn ghost small joinOtherBtn">🔑 Join a different game</button>
   </section>
 
   <section id="noInvite" class="screen hidden">
-    <div class="card"><div class="status big">Ask the host to send you an invite link 📨</div></div>
+    <div class="card">
+      <div class="status big">Play a friend! 🦭</div>
+      <button class="btn big hostMineBtn">🏠 Host a game</button>
+      <div class="tip">Then show your friend the QR code, or send them the invite.</div>
+    </div>
+    <div class="card">
+      <div class="lbl">Got a game code from a friend?</div>
+      <form class="row codeForm"><input class="codeIn" maxlength="5" placeholder="ABCDE" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn">Join</button></form>
+      <div class="tip">Or just scan their QR code with the Camera app.</div>
+    </div>
     <button class="btn ghost practiceBtn">🤖 Practice vs robot</button>
     <button class="btn ghost howBtn">❓ How to play</button>
   </section>
 </div>
+
+<div id="joinPick" class="modal hidden">
+  <div class="card">
+    <div class="lbl">Type your friend's game code</div>
+    <form class="row codeForm"><input class="codeIn" maxlength="5" placeholder="ABCDE" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn">Join</button></form>
+    <div class="tip">Or close this and scan their QR code with the Camera app.</div>
+    <button class="btn ghost closeModal">Back</button>
+  </div>
+</div>
+
+<div id="rotate"><div>📱↻</div><b>Turn your device sideways</b><small>Seal Hunt plays best wide. Screen won't turn? Check Rotation Lock, or tap here to play anyway.</small></div>
 
 <div id="practicePick" class="modal hidden">
   <div class="card">
@@ -158,6 +190,6 @@
   </div>
 </div>
 
-<script type="module" src="js/main.js?v=3"></script>
+<script type="module" src="js/main.js?v=4"></script>
 </body>
 </html>

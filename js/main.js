@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { World, CELL, N, HW, MAXY, WATER_Y, T, BREAKABLE, gx, gy, cx, SPAWN, CRATES, FISH_N, fishPos } from './world.js?v=3';
 import { makeSeal, makeBear, makeOrca, makeHeld, makeCrate, makeTree, makeNameTag, makePingMarker, makeDotTexture } from './models.js?v=3';
-import { hostRoom, joinRoom } from './net.js?v=3';
+import { hostRoom, joinRoom } from './net.js?v=4';
 import { createEnvironment } from './env.js?v=3';
 import { sfx, unlockAudio } from './sound.js?v=3';
 
@@ -239,11 +239,13 @@ const PACK = { o: { speed: () => C.PACK_SPEED, swim: 14, dmg: 1, cd: 1.4, reach:
 const LS = { get: (k, d) => { try { return localStorage.getItem('sh_' + k) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('sh_' + k, v); } catch (e) { /* private mode */ } } };
 const url = new URL(location.href);
 if (url.searchParams.has('host')) { LS.set('isHost', '1'); url.searchParams.delete('host'); history.replaceState(null, '', url); }
-if (url.searchParams.get('join')) LS.set('joinCode', url.searchParams.get('join').toLowerCase().replace(/[^a-z0-9]/g, ''));
+// opening an invite link (QR code or Messages) always joins that game, even on a device that usually hosts
+const joinParam = (url.searchParams.get('join') || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+if (joinParam) { LS.set('joinCode', joinParam); LS.set('isHost', '0'); }
 
 const S = {
   mode: 'menu', isHost: LS.get('isHost') === '1', link: null,
-  sim: false, practice: false, myId: 'h', names: { h: 'Dad', g: '' }, chars: { h: 'bear', g: 'seal' },
+  sim: false, practice: false, myId: 'h', names: { h: 'Host', g: '' }, chars: { h: 'bear', g: 'seal' },
   hostChar: LS.get('hostChar', 'bear'), guestChar: LS.get('guestChar', 'seal'), bonus: +LS.get('bonus', '0'),
   myName: '', theirName: '', yaw: 0, pitch: -0.1, buildMode: false, out: [], sendAcc: 0, shake: 0,
   aiming: false, aimK: 0, sprinting: false, sprintK: 0, strafe: 0, roll: 0, recoil: 0, dip: 0, camInit: false,
@@ -1212,7 +1214,7 @@ function netSend(dt) {
 }
 function hostStart() {
   if (!S.link?.connected) return;
-  const chars = { h: S.hostChar, g: S.guestChar }, names = { h: S.myName || 'Dad', g: S.theirName || 'Player 2' };
+  const chars = { h: S.hostChar, g: S.guestChar }, names = { h: S.myName || 'Host', g: S.theirName || 'Player 2' };
   S.out = [];
   S.link.send({ t: 'start', chars, names, bonus: S.bonus });
   startGame({ myId: 'h', chars, names, sim: true, practice: false, bonus: S.bonus });
@@ -1234,6 +1236,7 @@ function onHostData(m) {
   else if (m.t === 'whistle') { if (live) useWhistle('g'); }
 }
 function onGuestData(m) {
+  if (m.t === 'full') { S.fullT = performance.now(); setGuestStatus('🚫 That game already has 2 players. Waiting for a free spot…'); return; }
   if (onAnyData(m)) return;
   if (m.t === 'start') { S.theirName = m.names.h; startGame({ myId: 'g', chars: m.chars, names: m.names, sim: false, practice: false, bonus: m.bonus }); }
   else if (m.t === 's') {
@@ -1259,20 +1262,47 @@ function refreshLobby() {
   hs.textContent = ok ? `🦭 ${S.theirName || 'Your player'} is here! Press Start.` : S.hostState === 'taken' ? 'This game is already open in another tab or device…' : S.hostState === 'open' ? 'Waiting for your player to open the invite…' : 'Connecting…';
   hs.classList.toggle('ready', !!ok);
   $('btnStart').disabled = !ok;
+  drawQr();
 }
-function setGuestStatus(txt, ready = false) { const g = $('gStatus'); g.textContent = txt; g.classList.toggle('ready', ready); }
+function gameUrl() { const u = new URL(location.href); u.search = ''; u.hash = ''; return u.toString(); }
+let qrMode = 'join', qrDrawn = '';
+function drawQr() {
+  const text = qrMode === 'join' ? inviteUrl() : gameUrl(), cv = $('qr');
+  document.querySelectorAll('#segQr button').forEach(b => b.classList.toggle('on', b.dataset.q === qrMode));
+  $('qrNote').innerHTML = qrMode === 'join'
+    ? `Open the <b>Camera</b> app on the other iPad or iPhone and point it here. It joins code <b>${(S.code || '').toUpperCase()}</b>.`
+    : 'Scan to put Seal Hunt on another iPad or iPhone. They tap <b>🏠 Host a game</b> to play their own friends.';
+  if (qrDrawn === text || typeof qrcode !== 'function') return;
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(), pad = 3, cell = Math.floor(cv.width / (n + pad * 2)), off = Math.floor((cv.width - cell * n) / 2), g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = '#0b2a3d';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(off + c * cell, off + r * cell, cell, cell);
+  qrDrawn = text;
+}
+document.querySelectorAll('#segQr button').forEach(b => (b.onclick = () => { qrMode = b.dataset.q; drawQr(); }));
+function becomeHost() { LS.set('isHost', '1'); location.replace(gameUrl()); }
+function joinCode(raw) {
+  const c = String(raw || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (c.length !== 5) { alert('Game codes have 5 letters. Check the code on your friend\'s screen.'); return; }
+  if (S.isHost && c === S.code) { alert('That is your own game code! Give it to your friend.'); return; }
+  location.replace(gameUrl() + '?join=' + c);
+}
+document.querySelectorAll('.hostMineBtn').forEach(b => (b.onclick = () => { unlockAudio(); becomeHost(); }));
+document.querySelectorAll('.joinOtherBtn').forEach(b => (b.onclick = () => { $('joinPick').classList.remove('hidden'); setTimeout(() => $('joinPick').querySelector('input').focus(), 50); }));
+document.querySelectorAll('.codeForm').forEach(f => (f.onsubmit = e => { e.preventDefault(); joinCode(f.querySelector('input').value); }));
+function setGuestStatus(txt, ready = false) { if (!ready && !txt.startsWith('🚫') && performance.now() - (S.fullT || -1e9) < 9000) return; const g = $('gStatus'); g.textContent = txt; g.classList.toggle('ready', ready); }
 function showLobby() {
   if (S.isHost) showScreen('hostLobby'); else if (S.code) showScreen('guestLobby'); else showScreen('noInvite');
   refreshLobby();
-  if (S.isHost && S.link?.connected) S.link.send({ t: 'lobby', name: S.myName });
+  if (S.isHost && S.link?.connected) S.link.send({ t: 'lobby', name: S.myName || 'Host' });
 }
 function newCode() { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; let c = ''; for (let i = 0; i < 5; i++) c += a[Math.floor(Math.random() * a.length)]; return c; }
 function initHost() {
   S.code = LS.get('hostCode') || newCode(); LS.set('hostCode', S.code);
-  S.myName = LS.get('name', 'Dad'); $('hName').value = S.myName;
+  S.myName = LS.get('name', ''); $('hName').value = S.myName;
   S.link = hostRoom(S.code, {
     onStatus: s => { S.hostState = s; refreshLobby(); },
-    onConn: () => { sfx.bell(); refreshLobby(); S.link.send({ t: 'lobby', name: S.myName }); },
+    onConn: () => { sfx.bell(); refreshLobby(); S.link.send({ t: 'lobby', name: S.myName || 'Host' }); },
     onData: onHostData,
     onClose: () => { S.theirName = ''; refreshLobby(); if (S.mode === 'game' && !S.practice) { toast('Your player left the game'); setTimeout(leaveGame, 1500); } },
   });
@@ -1287,7 +1317,7 @@ function initGuest() {
     onClose: () => { setGuestStatus('🔍 Lost the host… looking again'); if (S.mode === 'game' && !S.practice) { toast('Lost connection'); setTimeout(leaveGame, 1200); } },
   });
 }
-$('hName').addEventListener('input', e => { S.myName = e.target.value.trim() || 'Dad'; LS.set('name', S.myName); });
+$('hName').addEventListener('input', e => { S.myName = e.target.value.trim(); LS.set('name', S.myName); if (S.link?.connected) S.link.send({ t: 'lobby', name: S.myName || 'Host' }); });
 $('gName').addEventListener('input', e => { S.myName = e.target.value.trim(); LS.set('name', S.myName); sendHello(); });
 document.querySelectorAll('#segHostChar button').forEach(b => (b.onclick = () => { S.hostChar = b.dataset.c; LS.set('hostChar', S.hostChar); refreshLobby(); }));
 document.querySelectorAll('#segGuestChar button').forEach(b => (b.onclick = () => { S.guestChar = b.dataset.c; LS.set('guestChar', S.guestChar); refreshLobby(); }));
@@ -1295,7 +1325,7 @@ document.querySelectorAll('#segBonus button').forEach(b => (b.onclick = () => { 
 $('btnNewCode').onclick = () => { if (!confirm('Make a new game code? The old invite link will stop working.')) return; S.code = newCode(); LS.set('hostCode', S.code); S.link?.close(); initHost(); refreshLobby(); };
 $('btnInvite').onclick = async () => {
   unlockAudio();
-  const text = `${S.myName || 'Dad'} wants to play Seal Hunt! 🦭❄️ Tap to join:`;
+  const text = `${S.myName || 'Your friend'} wants to play Seal Hunt! 🦭❄️ Tap to join:`;
   if (navigator.share) { try { await navigator.share({ title: 'Seal Hunt', text, url: inviteUrl() }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   copyLink();
 };
@@ -1359,6 +1389,9 @@ function adaptResolution() {
 function frame() { requestAnimationFrame(frame); advance(performance.now()); env.render(camera); adaptResolution(); }
 setInterval(() => { const now = performance.now(); if (now - last > 120) advance(now); }, 50);
 
+function fitHud() { document.documentElement.style.setProperty('--hs', Math.max(0.62, Math.min(1, Math.min(innerHeight / 640, innerWidth / 1000))).toFixed(3)); }
+addEventListener('resize', fitHud); fitHud();
+$('rotate').onclick = () => $('rotate').classList.add('hidden');
 if (S.isHost) initHost(); else initGuest();
 showLobby();
 requestAnimationFrame(frame);

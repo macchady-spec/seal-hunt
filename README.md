@@ -3,11 +3,14 @@
 A two-player hide-and-chase game for iPad or laptop. One player is a chubby seal, the other is an orca hunting her under the sea ice.
 
 ## How the host and invite work
-- **Only the host can start games.** Open `…/seal-hunt/?host` once on the host's device (laptop or iPad). From then on that device opens the host lobby.
-- The host lobby shows a **game code** and an **📨 Send invite** button. On iPad and Mac it opens the share sheet, so you can send the link by Messages. Otherwise it copies the link.
-- The player taps the link, then **Share → Add to Home Screen**. The icon remembers the code.
-- When the player opens the game, it keeps looking for the host. It **lights up and chimes** as soon as the host opens the lobby, and the host's lobby chimes when the player arrives.
+- **Any device can host.** Open the game with no invite and tap **🏠 Host a game** (or open `…/seal-hunt/?host` once). That device remembers it hosts.
+- The host lobby shows a **game code**, a **QR code** and a **📨 Send invite** button. A friend scans the QR with the Camera app, taps the invite link, or types the 5-letter code.
+- The QR card has a second tab, **📲 Scan to get the game**, for putting Seal Hunt on a new iPad or iPhone.
+- Opening an invite always joins that game, even on a device that usually hosts. **🔑 Join a friend's game** and **🏠 Host my own game** switch between the two.
+- **Two players per game.** A third device is told the game is full and waits; it never kicks out the player who is already in.
+- When the player opens the game, it keeps looking for the host and chimes when it connects.
 - "new code" makes a fresh link. The old link stops working.
+- On a phone held upright, the game asks you to turn it sideways (tap to skip).
 
 ## Rules (v3: Snow Fort Battle, big island)
 - A big mirrored snowy island (about 3× the old one): two forts, a big lake with an island, a river with ice bridges, four half-frozen ponds, two snowy peaks each side (Splat Cannons on top), pine forests and old walls for cover. **First to 10 splats**, or the most splats after 6:00.

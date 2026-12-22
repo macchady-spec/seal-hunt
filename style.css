@@ -133,3 +133,38 @@ button.small { padding: 6px 10px; border-radius: 10px; font-size: 14px; border: 
   background: radial-gradient(ellipse at center, rgba(255,255,255,0) 52%, rgba(190,225,255,.55) 78%, rgba(255,60,110,.55) 100%); }
 #pHearts.regen { animation: regen 1s ease-in-out infinite; }
 @keyframes regen { 50% { filter: drop-shadow(0 0 6px #7dff9a) brightness(1.2); } }
+
+/* v4: QR invites, rotate hint, small screens */
+.qrCard { align-items: center; text-align: center; }
+.qrCard .seg { width: 100%; }
+#qr { width: 232px; height: 232px; border-radius: 16px; background: #fff; box-shadow: 0 6px 0 rgba(0,30,45,.35); image-rendering: pixelated; }
+.btn.small { font-size: 17px; padding: 10px 14px; }
+.codeForm { flex-wrap: nowrap; }
+.codeIn { text-transform: uppercase; letter-spacing: 4px; text-align: center; min-width: 0 !important; }
+#rotate { position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  background: rgba(10, 45, 70, .94); text-align: center; padding: 30px; }
+#rotate div { font-size: 80px; animation: tilt 1.6s ease-in-out infinite; }
+#rotate b { font-size: 28px; }
+#rotate small { font-size: 18px; opacity: .8; }
+@keyframes tilt { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (pointer: coarse) { body:has(#hud:not(.hidden)) #rotate:not(.hidden) { display: flex; } }
+
+/* HUD shrinks on short screens (iPhone sideways); --hs is set from the window height */
+:root { --hs: 1; }
+#buttons { transform: scale(var(--hs)); transform-origin: 100% 100%; right: env(safe-area-inset-right); bottom: env(safe-area-inset-bottom); }
+#radar { width: calc(140px * var(--hs)); height: calc(140px * var(--hs)); top: calc(max(10px, env(safe-area-inset-top)) + 58px * var(--hs)); right: max(14px, env(safe-area-inset-right)); }
+.roundSmall { right: max(14px, env(safe-area-inset-right)); }
+#leftHud { left: max(14px, env(safe-area-inset-left)); }
+#weapon { left: max(14px, env(safe-area-inset-left)); }
+#hud .pill { font-size: calc(22px * var(--hs)); padding: calc(6px * var(--hs)) calc(14px * var(--hs)); }
+#hud #weapon { font-size: calc(18px * var(--hs)); }
+#joyBase { transform: scale(var(--hs)); }
+@media (max-height: 460px) {
+  #leftHud { gap: 3px; }
+  #feed { font-size: 14px; top: calc(max(6px, env(safe-area-inset-top)) + 36px); }
+  #countdown { font-size: 90px; }
+  #deadScreen { font-size: 44px; }
+  #toast { top: 14%; }
+}
+#hud .roundSmall { width: calc(48px * var(--hs)); height: calc(48px * var(--hs)); font-size: calc(22px * var(--hs)); }
+#radar { top: calc(max(10px, env(safe-area-inset-top)) + 58px * var(--hs) + 4px); }
