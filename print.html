@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seal Hunt room card</title>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+  @page { size: letter portrait; margin: 0.5in; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, sans-serif; color: #0b2a3d; background: #fff; }
+  .sheet { width: 7.5in; margin: 0 auto; padding-top: .2in; text-align: center; }
+  .card { border: 6px solid #2b6f96; border-radius: 36px; padding: .45in .4in .4in; }
+  h1 { margin: 0; font-size: 72px; letter-spacing: 4px; line-height: .95; font-weight: 900; }
+  h1 .t2 { color: #e8901a; }
+  .tag { font-size: 26px; margin: 10px 0 18px; }
+  #qr { display: block; margin: 0 auto; width: 4.6in; height: 4.6in; image-rendering: pixelated; }
+  .scan { font-size: 30px; font-weight: 900; margin: 18px 0 6px; }
+  .code { font-size: 22px; letter-spacing: 6px; }
+  .code b { font-size: 34px; color: #2b6f96; }
+  ol { text-align: left; font-size: 19px; line-height: 1.5; margin: 18px auto 0; max-width: 6in; }
+  .note { font-size: 13px; color: #557; margin-top: 16px; }
+  .noprint { margin: 18px auto; text-align: center; }
+  .noprint button { font: inherit; font-size: 20px; font-weight: 800; padding: 12px 26px; border-radius: 14px; border: 0; background: #2b6f96; color: #fff; cursor: pointer; }
+  .err { font-size: 22px; margin: 40px; }
+  @media screen { .sheet { width: min(7.5in, 100%); padding: 0 8px; } #qr { width: min(4.6in, 82vw); height: auto; aspect-ratio: 1; } h1 { font-size: clamp(40px, 11vw, 72px); } }
+  @media print { .noprint { display: none; } }
+</style>
+</head>
+<body>
+<div class="noprint"><button onclick="print()">🖨️ Print this card</button></div>
+<div class="sheet" id="sheet">
+  <div class="card">
+    <h1>SEAL <span class="t2">HUNT</span></h1>
+    <div class="tag">🦭 ❄️ Snow Fort Battle ❄️ 🐻</div>
+    <canvas id="qr" width="1200" height="1200"></canvas>
+    <div class="scan">📷 Scan with the Camera app to play!</div>
+    <div class="code">Room code <b id="code"></b></div>
+    <ol>
+      <li>Open the <b>Camera</b> app and point it at the code. Tap the yellow link.</li>
+      <li>Tap <b>Share</b> → <b>Add to Home Screen</b>. Now Seal Hunt is one tap away.</li>
+      <li>Turn your iPad or iPhone sideways. The first one in picks the animals and presses <b>Start</b>.</li>
+    </ol>
+    <div class="note">Two players at a time. This card always works: it opens the same room every time.</div>
+  </div>
+</div>
+<script>
+  // This must make exactly the same address as the game's own QR code (see "PRINTED QR CODES" in README.md).
+  const BASE = location.hostname.endsWith('github.io') ? 'https://macchady-spec.github.io/seal-hunt/' : new URL('./', location.href).href;
+  const clean = c => String(c || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  let room = clean(new URLSearchParams(location.search).get('room'));
+  if (!room) { try { room = clean(localStorage.getItem('sh_room')); } catch (e) { /* */ } }
+  if (room.length !== 5) {
+    document.getElementById('sheet').innerHTML = '<div class="err">No room yet. Open Seal Hunt on this device first (or add ?room=CODE to this page\'s address).</div>';
+  } else {
+    const text = BASE + '?room=' + room;
+    document.getElementById('code').textContent = room.toUpperCase();
+    const q = qrcode(0, 'H'); q.addData(text); q.make();
+    const cv = document.getElementById('qr'), n = q.getModuleCount(), pad = 2, cell = Math.floor(cv.width / (n + pad * 2)), off = Math.floor((cv.width - cell * n) / 2), g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = '#000';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(off + c * cell, off + r * cell, cell, cell);
+    cv.dataset.text = text;
+  }
+</script>
+</body>
+</html>

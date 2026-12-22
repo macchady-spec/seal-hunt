@@ -170,3 +170,11 @@ button.small { padding: 6px 10px; border-radius: 10px; font-size: 14px; border: 
 #radar { top: calc(max(10px, env(safe-area-inset-top)) + 58px * var(--hs) + 4px); }
 #qr2 { width: 200px; height: 200px; border-radius: 14px; background: #fff; image-rendering: pixelated; }
 .qrCard .lbl { text-align: center; }
+/* v4.1: no zoom, no text magnifier, no accidental scrolling of the page */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
+body { touch-action: manipulation; position: fixed; inset: 0; }
+#menus { touch-action: pan-y; }
+button, .btn, .seg button, input, canvas { touch-action: manipulation; }
+#game, #game canvas, #hud, #buttons, .abtn { touch-action: none; }
+input { font-size: max(16px, 1em); }
+.printLink { color: #cfefff; font-weight: 800; text-decoration: underline; }

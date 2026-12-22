@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,7 +12,7 @@
 <link rel="icon" href="icon-512.png">
 <link rel="manifest" href="manifest.json">
 <title>Seal Hunt</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -37,7 +37,8 @@
     <div class="card qrCard">
       <div class="lbl">⭐ You're the leader of room <b class="code roomCode"></b></div>
       <canvas id="qr" width="232" height="232"></canvas>
-      <div class="tip">Your friend opens the <b>Camera</b> app and scans this. Scan it once and Seal Hunt remembers this room: next time, both of you just open the game.</div>
+      <div class="tip">Your friend opens the <b>Camera</b> app and scans this. Scan it once and Seal Hunt remembers this room. Next time, both of you just open the game.</div>
+      <a class="printLink tip" href="print.html" target="_blank" rel="noopener">🖨️ Print this QR code</a>
     </div>
     <div class="card">
       <div class="lbl">You play</div>
@@ -62,12 +63,7 @@
     <button id="btnStart" class="btn big" disabled>▶ Start game</button>
     <button class="btn ghost practiceBtn">🤖 Practice vs robot</button>
     <button class="btn ghost howBtn">❓ How to play</button>
-    <div class="row gap">
-      <button id="btnInvite" class="btn ghost small">📨 Send link</button>
-      <button class="btn ghost small joinOtherBtn">🔑 Other room</button>
-      <button class="btn ghost small newRoomBtn">✨ New room</button>
-    </div>
-    <button id="btnCopy" class="hidden"></button>
+    <button id="btnInvite" class="hidden"></button><button id="btnCopy" class="hidden"></button>
   </section>
 
   <section id="guestLobby" class="screen hidden">
@@ -83,10 +79,6 @@
     <button class="btn ghost practiceBtn">🤖 Practice while you wait</button>
     <button class="btn ghost howBtn">❓ How to play</button>
     <p class="tip">Tip: tap <b>Share</b> → <b>Add to Home Screen</b> so Seal Hunt is one tap away.</p>
-    <div class="row gap">
-      <button class="btn ghost small joinOtherBtn">🔑 Other room</button>
-      <button class="btn ghost small newRoomBtn">✨ New room</button>
-    </div>
   </section>
 
   <section id="noInvite" class="screen hidden">
@@ -193,6 +185,6 @@
   </div>
 </div>
 
-<script type="module" src="js/main.js?v=6"></script>
+<script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>

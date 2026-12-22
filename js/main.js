@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { World, CELL, N, HW, MAXY, WATER_Y, T, BREAKABLE, gx, gy, cx, SPAWN, CRATES, FISH_N, fishPos } from './world.js?v=3';
 import { makeSeal, makeBear, makeOrca, makeHeld, makeCrate, makeTree, makeNameTag, makePingMarker, makeDotTexture } from './models.js?v=3';
-import { hostRoom, joinRoom } from './net.js?v=6';
+import { hostRoom, joinRoom } from './net.js?v=7';
 import { createEnvironment } from './env.js?v=3';
 import { sfx, unlockAudio } from './sound.js?v=3';
 
@@ -862,7 +862,23 @@ const endPointer = e => {
   if (e.pointerId === lookTouch.id) lookTouch.id = null;
 };
 addEventListener('pointerup', endPointer); addEventListener('pointercancel', endPointer);
-document.addEventListener('gesturestart', e => e.preventDefault());
+// ---- no zooming on iPad/iPhone. Safari ignores user-scalable=no, so block every zoom gesture by hand ----
+const noZoom = e => e.preventDefault();
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, noZoom, { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 || (e.scale && e.scale !== 1)) e.preventDefault(); }, { passive: false });
+let lastTouchEnd = 0; // double-tap zoom
+document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 350 && !e.target.closest?.('input')) e.preventDefault(); lastTouchEnd = now; unzoom(); }, { passive: false });
+document.addEventListener('dblclick', noZoom, { passive: false });
+// if the page got zoomed anyway (older iOS, accessibility zoom), snap it back to normal size
+const vpMeta = document.querySelector('meta[name=viewport]'), vpBase = vpMeta.content;
+let unzoomT = 0;
+function unzoom() {
+  if (!window.visualViewport || visualViewport.scale <= 1.01 || performance.now() - unzoomT < 400) return;
+  unzoomT = performance.now();
+  vpMeta.content = 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+  setTimeout(() => { vpMeta.content = vpBase; window.scrollTo(0, 0); }, 120);
+}
+window.visualViewport?.addEventListener('resize', unzoom);
 
 // touch buttons: [action, icon, label, key, size, right, bottom]
 function buildButtons() {
@@ -1255,9 +1271,12 @@ function sendHello() { S.link?.send({ t: 'hello', name: S.myName }); }
 // ---------------------------------------------------------------- lobby screens
 function showScreen(id) { ['hostLobby', 'guestLobby', 'noInvite'].forEach(s => $(s).classList.toggle('hidden', s !== id)); $('menus').classList.toggle('hidden', !id); }
 function gameUrl() { const u = new URL(location.href); u.search = ''; u.hash = ''; return u.toString(); }
-function inviteUrl() { return gameUrl() + '?room=' + S.code; }
+// PRINTED QR CODES: this address is printed on paper. Never change its shape (see README.md "Printed QR codes").
+const QR_BASE = location.hostname.endsWith('github.io') ? 'https://macchady-spec.github.io/seal-hunt/' : null;
+function inviteUrl() { return (QR_BASE || gameUrl()) + '?room=' + S.code; }
 function refreshLobby() {
   document.querySelectorAll('.roomCode').forEach(el => (el.textContent = (S.code || '').toUpperCase()));
+  document.querySelectorAll('.printLink').forEach(a => (a.href = 'print.html?room=' + S.code));
   drawQr($(S.isHost ? 'qr' : 'qr2'));
   if (!S.isHost) return;
   document.querySelectorAll('#segHostChar button').forEach(b => b.classList.toggle('on', b.dataset.c === S.hostChar));
