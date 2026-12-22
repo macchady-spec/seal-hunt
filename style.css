@@ -168,3 +168,5 @@ button.small { padding: 6px 10px; border-radius: 10px; font-size: 14px; border: 
 }
 #hud .roundSmall { width: calc(48px * var(--hs)); height: calc(48px * var(--hs)); font-size: calc(22px * var(--hs)); }
 #radar { top: calc(max(10px, env(safe-area-inset-top)) + 58px * var(--hs) + 4px); }
+#qr2 { width: 200px; height: 200px; border-radius: 14px; background: #fff; image-rendering: pixelated; }
+.qrCard .lbl { text-align: center; }

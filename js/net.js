@@ -4,7 +4,7 @@
 const PREFIX = 'sealhunt-v1-';
 // a lasting id for this device, so a player whose iPad dropped off can get back in even if the old link looks open
 const DEV = (() => { try { let d = localStorage.getItem('sh_dev'); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem('sh_dev', d); } return d; } catch (e) { return Math.random().toString(36).slice(2, 10); } })();
-const OPTS = { debug: 1, config: { iceServers: [
+const OPTS = { debug: 0, config: { iceServers: [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:global.stun.twilio.com:3478' },
 ] } };
@@ -25,9 +25,16 @@ export function hostRoom(code, h) {
       c.on('close', () => { if (c === conn) { conn = null; h.onClose(); } });
       c.on('error', () => {});
     });
-    peer.on('disconnected', () => { if (!dead) { h.onStatus('reconnecting'); setTimeout(() => !dead && peer.reconnect(), 1500); } });
+    const me = peer; // the code below must only touch this peer, never a newer one
+    peer.on('disconnected', () => { if (!dead && peer === me && !me.destroyed) { h.onStatus('reconnecting'); setTimeout(() => { if (!dead && peer === me && !me.destroyed && me.disconnected) { try { me.reconnect(); } catch (e) { /* */ } } }, 1500); } });
     peer.on('error', e => {
-      if (e.type === 'unavailable-id') { h.onStatus('taken'); setTimeout(() => { if (!dead) { peer.destroy(); open(); } }, 4000); }
+      if (e.type === 'unavailable-id') {
+        // the code is still held (another tab, or this device's old link from before it slept): wait, then try again
+        if (peer !== me) return;
+        try { me.destroy(); } catch (x) { /* */ }
+        if (h.onTaken) { dead = true; h.onTaken(); return; } // rooms: someone is already leading, so join them instead
+        h.onStatus('taken'); setTimeout(() => { if (!dead && peer === me) open(); }, 5000);
+      }
       else if (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error') { h.onStatus('reconnecting'); }
       else h.onStatus('error', e);
     });
@@ -57,9 +64,9 @@ export function joinRoom(code, h) {
   function open() {
     peer = new Peer(OPTS);
     peer.on('open', () => { ready = true; h.onStatus('waiting'); knock(); });
-    peer.on('disconnected', () => { if (!dead) setTimeout(() => !dead && peer.reconnect(), 1500); });
+    peer.on('disconnected', () => { if (!dead) setTimeout(() => { if (!dead && !peer.destroyed && peer.disconnected) { try { peer.reconnect(); } catch (x) { /* */ } } }, 1500); });
     peer.on('error', e => {
-      if (e.type === 'peer-unavailable') { h.onStatus('waiting'); schedule(); }
+      if (e.type === 'peer-unavailable') { if (h.onEmpty && !dead) { h.onEmpty(); return; } h.onStatus('waiting'); schedule(); }
       else if (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error') { h.onStatus('offline'); schedule(5000); }
       else { h.onStatus('error', e); schedule(5000); }
     });

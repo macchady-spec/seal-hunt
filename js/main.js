@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { World, CELL, N, HW, MAXY, WATER_Y, T, BREAKABLE, gx, gy, cx, SPAWN, CRATES, FISH_N, fishPos } from './world.js?v=3';
 import { makeSeal, makeBear, makeOrca, makeHeld, makeCrate, makeTree, makeNameTag, makePingMarker, makeDotTexture } from './models.js?v=3';
-import { hostRoom, joinRoom } from './net.js?v=4';
+import { hostRoom, joinRoom } from './net.js?v=6';
 import { createEnvironment } from './env.js?v=3';
 import { sfx, unlockAudio } from './sound.js?v=3';
 
@@ -238,14 +238,18 @@ const PACK = { o: { speed: () => C.PACK_SPEED, swim: 14, dmg: 1, cd: 1.4, reach:
 // ---------------------------------------------------------------- session
 const LS = { get: (k, d) => { try { return localStorage.getItem('sh_' + k) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('sh_' + k, v); } catch (e) { /* private mode */ } } };
 const url = new URL(location.href);
-if (url.searchParams.has('host')) { LS.set('isHost', '1'); url.searchParams.delete('host'); history.replaceState(null, '', url); }
-// opening an invite link (QR code or Messages) always joins that game, even on a device that usually hosts
-const joinParam = (url.searchParams.get('join') || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-if (joinParam) { LS.set('joinCode', joinParam); LS.set('isHost', '0'); }
+// Rooms: every device remembers one room code. A QR code (or link) is ?room=CODE. Whoever opens the room first
+// leads it (runs the rules and picks the animals); the next one to open it joins automatically.
+const cleanCode = c => String(c || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const roomParam = cleanCode(url.searchParams.get('room') || url.searchParams.get('join'));
+if (roomParam) LS.set('room', roomParam);
+else if (!LS.get('room') && (LS.get('isHost') === '1' ? LS.get('hostCode') : LS.get('joinCode'))) LS.set('room', cleanCode(LS.get('isHost') === '1' ? LS.get('hostCode') : LS.get('joinCode'))); // devices from before rooms keep their code
+const wantNewRoom = url.searchParams.has('host') && !LS.get('room');
+if (url.searchParams.has('host')) { url.searchParams.delete('host'); history.replaceState(null, '', url); }
 
 const S = {
-  mode: 'menu', isHost: LS.get('isHost') === '1', link: null,
-  sim: false, practice: false, myId: 'h', names: { h: 'Host', g: '' }, chars: { h: 'bear', g: 'seal' },
+  mode: 'menu', isHost: false, link: null,
+  sim: false, practice: false, myId: 'h', names: { h: 'Player 1', g: '' }, chars: { h: 'bear', g: 'seal' },
   hostChar: LS.get('hostChar', 'bear'), guestChar: LS.get('guestChar', 'seal'), bonus: +LS.get('bonus', '0'),
   myName: '', theirName: '', yaw: 0, pitch: -0.1, buildMode: false, out: [], sendAcc: 0, shake: 0,
   aiming: false, aimK: 0, sprinting: false, sprintK: 0, strafe: 0, roll: 0, recoil: 0, dip: 0, camInit: false,
@@ -1214,7 +1218,7 @@ function netSend(dt) {
 }
 function hostStart() {
   if (!S.link?.connected) return;
-  const chars = { h: S.hostChar, g: S.guestChar }, names = { h: S.myName || 'Host', g: S.theirName || 'Player 2' };
+  const chars = { h: S.hostChar, g: S.guestChar }, names = { h: S.myName || 'Player 1', g: S.theirName || 'Player 2' };
   S.out = [];
   S.link.send({ t: 'start', chars, names, bonus: S.bonus });
   startGame({ myId: 'h', chars, names, sim: true, practice: false, bonus: S.bonus });
@@ -1243,89 +1247,98 @@ function onGuestData(m) {
     if (S.mode !== 'game' || S.practice || !st) return;
     setNet(P.h, m.p); unpackState(m.s);
     for (const e of m.ev || []) handleEvent(e);
-  } else if (m.t === 'lobby') { S.theirName = m.name; if (S.mode === 'game' && !S.practice) leaveGame(); setGuestStatus(`✅ Connected to ${m.name}! Waiting for ${m.name} to press Start…`, true); }
+  } else if (m.t === 'lobby') { const n = m.name && m.name !== 'Your friend' ? m.name : ''; S.theirName = n || 'Your friend'; if (S.mode === 'game' && !S.practice) leaveGame(); setGuestStatus(n ? `✅ You're in with ${n}! ${n} is the leader and picks the animals. Waiting for Start…` : '✅ You\'re in! Your friend is the leader and picks the animals. Waiting for Start…', true); }
 }
 const setNet = (p, pose) => { if (p) p.net = { ...pose, t: performance.now() }; };
 function sendHello() { S.link?.send({ t: 'hello', name: S.myName }); }
 
 // ---------------------------------------------------------------- lobby screens
 function showScreen(id) { ['hostLobby', 'guestLobby', 'noInvite'].forEach(s => $(s).classList.toggle('hidden', s !== id)); $('menus').classList.toggle('hidden', !id); }
-function inviteUrl() { const u = new URL(location.href); u.search = ''; u.hash = ''; u.searchParams.set('join', S.code); return u.toString(); }
+function gameUrl() { const u = new URL(location.href); u.search = ''; u.hash = ''; return u.toString(); }
+function inviteUrl() { return gameUrl() + '?room=' + S.code; }
 function refreshLobby() {
+  document.querySelectorAll('.roomCode').forEach(el => (el.textContent = (S.code || '').toUpperCase()));
+  drawQr($(S.isHost ? 'qr' : 'qr2'));
   if (!S.isHost) return;
-  $('hCode').textContent = (S.code || '').toUpperCase();
   document.querySelectorAll('#segHostChar button').forEach(b => b.classList.toggle('on', b.dataset.c === S.hostChar));
   document.querySelectorAll('#segGuestChar button').forEach(b => b.classList.toggle('on', b.dataset.c === S.guestChar));
   document.querySelectorAll('#segBonus button').forEach(b => b.classList.toggle('on', +b.dataset.b === S.bonus));
-  document.querySelectorAll('.guestNameLbl').forEach(el => (el.textContent = S.theirName || 'Your player'));
+  document.querySelectorAll('.guestNameLbl').forEach(el => (el.textContent = S.theirName || 'Your friend'));
   const ok = S.link?.connected, hs = $('hStatus');
-  hs.textContent = ok ? `🦭 ${S.theirName || 'Your player'} is here! Press Start.` : S.hostState === 'taken' ? 'This game is already open in another tab or device…' : S.hostState === 'open' ? 'Waiting for your player to open the invite…' : 'Connecting…';
+  hs.textContent = ok ? `🦭 ${S.theirName || 'Your friend'} is here! Pick the animals and press Start.` : S.hostState === 'open' ? '⏳ Waiting for a friend. They scan the QR code or open Seal Hunt.' : 'Opening the room…';
   hs.classList.toggle('ready', !!ok);
   $('btnStart').disabled = !ok;
-  drawQr();
 }
-function gameUrl() { const u = new URL(location.href); u.search = ''; u.hash = ''; return u.toString(); }
-let qrMode = 'join', qrDrawn = '';
-function drawQr() {
-  const text = qrMode === 'join' ? inviteUrl() : gameUrl(), cv = $('qr');
-  document.querySelectorAll('#segQr button').forEach(b => b.classList.toggle('on', b.dataset.q === qrMode));
-  $('qrNote').innerHTML = qrMode === 'join'
-    ? `Open the <b>Camera</b> app on the other iPad or iPhone and point it here. It joins code <b>${(S.code || '').toUpperCase()}</b>.`
-    : 'Scan to put Seal Hunt on another iPad or iPhone. They tap <b>🏠 Host a game</b> to play their own friends.';
-  if (qrDrawn === text || typeof qrcode !== 'function') return;
+function drawQr(cv) {
+  if (!cv || !S.code || typeof qrcode !== 'function') return;
+  const text = inviteUrl(); if (cv.dataset.text === text) return;
   const q = qrcode(0, 'M'); q.addData(text); q.make();
   const n = q.getModuleCount(), pad = 3, cell = Math.floor(cv.width / (n + pad * 2)), off = Math.floor((cv.width - cell * n) / 2), g = cv.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = '#0b2a3d';
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(off + c * cell, off + r * cell, cell, cell);
-  qrDrawn = text;
+  cv.dataset.text = text;
 }
-document.querySelectorAll('#segQr button').forEach(b => (b.onclick = () => { qrMode = b.dataset.q; drawQr(); }));
-function becomeHost() { LS.set('isHost', '1'); location.replace(gameUrl()); }
-function joinCode(raw) {
-  const c = String(raw || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (c.length !== 5) { alert('Game codes have 5 letters. Check the code on your friend\'s screen.'); return; }
-  if (S.isHost && c === S.code) { alert('That is your own game code! Give it to your friend.'); return; }
-  location.replace(gameUrl() + '?join=' + c);
-}
-document.querySelectorAll('.hostMineBtn').forEach(b => (b.onclick = () => { unlockAudio(); becomeHost(); }));
-document.querySelectorAll('.joinOtherBtn').forEach(b => (b.onclick = () => { $('joinPick').classList.remove('hidden'); setTimeout(() => $('joinPick').querySelector('input').focus(), 50); }));
-document.querySelectorAll('.codeForm').forEach(f => (f.onsubmit = e => { e.preventDefault(); joinCode(f.querySelector('input').value); }));
 function setGuestStatus(txt, ready = false) { if (!ready && !txt.startsWith('🚫') && performance.now() - (S.fullT || -1e9) < 9000) return; const g = $('gStatus'); g.textContent = txt; g.classList.toggle('ready', ready); }
 function showLobby() {
-  if (S.isHost) showScreen('hostLobby'); else if (S.code) showScreen('guestLobby'); else showScreen('noInvite');
+  if (S.mode === 'game') return;
+  if (!S.code) showScreen('noInvite'); else showScreen(S.isHost ? 'hostLobby' : 'guestLobby');
   refreshLobby();
-  if (S.isHost && S.link?.connected) S.link.send({ t: 'lobby', name: S.myName || 'Host' });
+  if (S.isHost && S.link?.connected) S.link.send({ t: 'lobby', name: S.myName || 'Your friend' });
 }
 function newCode() { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; let c = ''; for (let i = 0; i < 5; i++) c += a[Math.floor(Math.random() * a.length)]; return c; }
-function initHost() {
-  S.code = LS.get('hostCode') || newCode(); LS.set('hostCode', S.code);
-  S.myName = LS.get('name', ''); $('hName').value = S.myName;
-  S.link = hostRoom(S.code, {
-    onStatus: s => { S.hostState = s; refreshLobby(); },
-    onConn: () => { sfx.bell(); refreshLobby(); S.link.send({ t: 'lobby', name: S.myName || 'Host' }); },
-    onData: onHostData,
-    onClose: () => { S.theirName = ''; refreshLobby(); if (S.mode === 'game' && !S.practice) { toast('Your player left the game'); setTimeout(leaveGame, 1500); } },
-  });
+// room negotiation: try to lead; if someone already leads, join them; if the leader goes away, try to lead again
+let roomTry = 0;
+function dropLink() { const l = S.link; S.link = null; S.theirName = ''; try { l?.close(); } catch (e) { /* gone */ } }
+function enterRoom(code) {
+  S.code = cleanCode(code); LS.set('room', S.code);
+  try { history.replaceState(null, '', inviteUrl()); } catch (e) { /* */ } // keeps the room in the address, so Add to Home Screen remembers it
+  S.myName = LS.get('name', ''); $('hName').value = $('gName').value = S.myName;
+  leadRoom();
 }
-function initGuest() {
-  S.code = LS.get('joinCode', ''); S.myName = LS.get('name', ''); $('gName').value = S.myName;
-  if (!S.code) return;
+function leadRoom() {
+  dropLink(); const t = ++roomTry; S.isHost = true; S.hostState = 'connecting';
+  const link = hostRoom(S.code, {
+    onTaken: () => { if (t === roomTry) followRoom(); },
+    onStatus: s => { if (t !== roomTry) return; S.hostState = s; refreshLobby(); },
+    onConn: () => { if (t !== roomTry) return; sfx.bell(); refreshLobby(); link.send({ t: 'lobby', name: S.myName || 'Your friend' }); },
+    onData: m => { if (t === roomTry) onHostData(m); },
+    onClose: () => { if (t !== roomTry) return; S.theirName = ''; refreshLobby(); if (S.mode === 'game' && !S.practice) { toast('Your friend left the game'); setTimeout(leaveGame, 1500); } },
+  });
+  S.link = link; showLobby();
+}
+function followRoom() {
+  dropLink(); const t = ++roomTry; S.isHost = false;
+  setGuestStatus('🔍 Joining the room…');
   S.link = joinRoom(S.code, {
-    onStatus: s => { if (!S.link?.connected) setGuestStatus(s === 'offline' ? 'No internet? Trying again…' : '🔍 Waiting for the host to open the game…'); },
-    onOpen: () => { sfx.bell(); sendHello(); setGuestStatus('✅ Connected! Waiting for the host to press Start…', true); },
-    onData: onGuestData,
-    onClose: () => { setGuestStatus('🔍 Lost the host… looking again'); if (S.mode === 'game' && !S.practice) { toast('Lost connection'); setTimeout(leaveGame, 1200); } },
+    onEmpty: () => { const go = () => { if (t !== roomTry) return; if (S.mode === 'game') { setTimeout(go, 800); return; } leadRoom(); }; setTimeout(go, 200 + Math.random() * 1200); },
+    onStatus: s => { if (t === roomTry && !S.link?.connected) setGuestStatus(s === 'offline' ? 'No internet? Trying again…' : '🔍 Joining the room…'); },
+    onOpen: () => { if (t !== roomTry) return; sfx.bell(); sendHello(); setGuestStatus('✅ Joined! Waiting for the leader to press Start…', true); },
+    onData: m => { if (t === roomTry) onGuestData(m); },
+    onClose: () => { if (t !== roomTry) return; setGuestStatus('🔍 Your friend left… looking again'); if (S.mode === 'game' && !S.practice) { toast('Lost connection'); setTimeout(leaveGame, 1200); } },
   });
+  showLobby();
 }
-$('hName').addEventListener('input', e => { S.myName = e.target.value.trim(); LS.set('name', S.myName); if (S.link?.connected) S.link.send({ t: 'lobby', name: S.myName || 'Host' }); });
-$('gName').addEventListener('input', e => { S.myName = e.target.value.trim(); LS.set('name', S.myName); sendHello(); });
+function joinCode(raw) {
+  const c = cleanCode(raw);
+  if (c.length !== 5) { alert('Room codes have 5 letters. Check the code on your friend\'s screen.'); return; }
+  $('joinPick').classList.add('hidden');
+  if (c !== S.code) enterRoom(c);
+}
+document.querySelectorAll('.newRoomBtn').forEach(b => (b.onclick = () => {
+  unlockAudio();
+  if (S.code && !confirm('Make a brand new room? Your friends will need to scan the new QR code.')) return;
+  enterRoom(newCode());
+}));
+document.querySelectorAll('.joinOtherBtn').forEach(b => (b.onclick = () => { $('joinPick').classList.remove('hidden'); setTimeout(() => $('joinPick').querySelector('input').focus(), 50); }));
+document.querySelectorAll('.codeForm').forEach(f => (f.onsubmit = e => { e.preventDefault(); joinCode(f.querySelector('input').value); f.querySelector('input').value = ''; }));
+$('hName').addEventListener('input', e => { S.myName = e.target.value.trim(); LS.set('name', S.myName); $('gName').value = S.myName; if (S.isHost && S.link?.connected) S.link.send({ t: 'lobby', name: S.myName || 'Your friend' }); });
+$('gName').addEventListener('input', e => { S.myName = e.target.value.trim(); LS.set('name', S.myName); $('hName').value = S.myName; if (!S.isHost) sendHello(); });
 document.querySelectorAll('#segHostChar button').forEach(b => (b.onclick = () => { S.hostChar = b.dataset.c; LS.set('hostChar', S.hostChar); refreshLobby(); }));
 document.querySelectorAll('#segGuestChar button').forEach(b => (b.onclick = () => { S.guestChar = b.dataset.c; LS.set('guestChar', S.guestChar); refreshLobby(); }));
 document.querySelectorAll('#segBonus button').forEach(b => (b.onclick = () => { S.bonus = +b.dataset.b; LS.set('bonus', S.bonus); refreshLobby(); }));
-$('btnNewCode').onclick = () => { if (!confirm('Make a new game code? The old invite link will stop working.')) return; S.code = newCode(); LS.set('hostCode', S.code); S.link?.close(); initHost(); refreshLobby(); };
 $('btnInvite').onclick = async () => {
   unlockAudio();
-  const text = `${S.myName || 'Your friend'} wants to play Seal Hunt! 🦭❄️ Tap to join:`;
+  const text = `${S.myName || 'Your friend'} wants to play Seal Hunt! 🦭❄️ Tap to join the room:`;
   if (navigator.share) { try { await navigator.share({ title: 'Seal Hunt', text, url: inviteUrl() }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   copyLink();
 };
@@ -1341,7 +1354,7 @@ function startPractice(botChar, myChar) {
 }
 document.querySelectorAll('[data-bot]').forEach(b => (b.onclick = () => startPractice(b.dataset.bot)));
 $('btnPause').onclick = () => {
-  $('pauseNote').textContent = S.isHost || S.practice ? 'The game keeps going, so be quick!' : 'Only the host can end the game.';
+  $('pauseNote').textContent = S.isHost || S.practice ? 'The game keeps going, so be quick!' : 'Only the leader can end the game.';
   $('btnQuit').classList.toggle('hidden', !(S.isHost || S.practice));
   $('pause').classList.remove('hidden'); if (document.pointerLockElement) document.exitPointerLock();
 };
@@ -1392,7 +1405,7 @@ setInterval(() => { const now = performance.now(); if (now - last > 120) advance
 function fitHud() { document.documentElement.style.setProperty('--hs', Math.max(0.62, Math.min(1, Math.min(innerHeight / 640, innerWidth / 1000))).toFixed(3)); }
 addEventListener('resize', fitHud); fitHud();
 $('rotate').onclick = () => $('rotate').classList.add('hidden');
-if (S.isHost) initHost(); else initGuest();
-showLobby();
+S.myName = LS.get('name', ''); $('hName').value = $('gName').value = S.myName;
+if (wantNewRoom) enterRoom(newCode()); else if (LS.get('room')) enterRoom(LS.get('room')); else showLobby();
 requestAnimationFrame(frame);
 window.__seal = { S, P, get st() { return st; }, world, startGame, applyHit, useWhistle, fishPos, C, CRATES, camera, renderer, scene, env, tick: dt => tick(dt) }; // for testing

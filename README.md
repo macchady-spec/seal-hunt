@@ -2,14 +2,13 @@
 
 A two-player hide-and-chase game for iPad or laptop. One player is a chubby seal, the other is an orca hunting her under the sea ice.
 
-## How the host and invite work
-- **Any device can host.** Open the game with no invite and tap **🏠 Host a game** (or open `…/seal-hunt/?host` once). That device remembers it hosts.
-- The host lobby shows a **game code**, a **QR code** and a **📨 Send invite** button. A friend scans the QR with the Camera app, taps the invite link, or types the 5-letter code.
-- The QR card has a second tab, **📲 Scan to get the game**, for putting Seal Hunt on a new iPad or iPhone.
-- Opening an invite always joins that game, even on a device that usually hosts. **🔑 Join a friend's game** and **🏠 Host my own game** switch between the two.
-- **Two players per game.** A third device is told the game is full and waits; it never kicks out the player who is already in.
-- When the player opens the game, it keeps looking for the host and chimes when it connects.
-- "new code" makes a fresh link. The old link stops working.
+## Rooms (how kids find each other)
+- **Every QR code is a room.** Scan it with the Camera app and you're in that room. Seal Hunt remembers it, so next time just open the game (or the Home Screen icon).
+- **Whoever opens the room first is the leader.** The leader picks the animals and presses Start. The next person to open the same room joins automatically. If the leader leaves, the other player becomes the leader.
+- No links to send: the leader's screen and the waiting screen both show the room's QR code. You can also type the 5-letter room code (🔑 Other room).
+- ✨ **New room** makes a fresh room and QR code. 📨 **Send link** still works for families who can text.
+- **Two players per room at a time.** A third device sees "already has 2 players" and waits; it never kicks out a player.
+- Devices from before rooms keep their old code as their room, so old invite links still work.
 - On a phone held upright, the game asks you to turn it sideways (tap to skip).
 
 ## Rules (v3: Snow Fort Battle, big island)

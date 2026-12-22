@@ -12,7 +12,7 @@
 <link rel="icon" href="icon-512.png">
 <link rel="manifest" href="manifest.json">
 <title>Seal Hunt</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=6">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -32,20 +32,12 @@
   <section id="hostLobby" class="screen hidden">
     <div class="card">
       <label class="row">Your name <input id="hName" maxlength="12" autocomplete="off" placeholder="Type your name"></label>
-      <div class="row">Game code <b id="hCode" class="code"></b> <button id="btnNewCode" class="small ghost">new code</button></div>
-      <div class="row gap">
-        <button id="btnInvite" class="btn">📨 Send invite</button>
-        <button id="btnCopy" class="btn ghost">🔗 Copy link</button>
-      </div>
-      <div id="hStatus" class="status">Starting up…</div>
+      <div id="hStatus" class="status big">Opening the room…</div>
     </div>
     <div class="card qrCard">
-      <div class="seg" id="segQr">
-        <button data-q="join" class="on">📷 Scan to join me</button>
-        <button data-q="get">📲 Scan to get the game</button>
-      </div>
+      <div class="lbl">⭐ You're the leader of room <b class="code roomCode"></b></div>
       <canvas id="qr" width="232" height="232"></canvas>
-      <div id="qrNote" class="tip">Open the <b>Camera</b> app on the other iPad or iPhone and point it here.</div>
+      <div class="tip">Your friend opens the <b>Camera</b> app and scans this. Scan it once and Seal Hunt remembers this room: next time, both of you just open the game.</div>
     </div>
     <div class="card">
       <div class="lbl">You play</div>
@@ -54,13 +46,13 @@
         <button data-c="evil">😈 Evil seal</button>
         <button data-c="seal">🦭 Seal</button>
       </div>
-      <div class="lbl"><span class="guestNameLbl">Your player</span> plays</div>
+      <div class="lbl"><span class="guestNameLbl">Your friend</span> plays</div>
       <div class="seg" id="segGuestChar">
         <button data-c="seal">🦭 Seal</button>
         <button data-c="bear">🐻 Polar bear</button>
         <button data-c="evil">😈 Evil seal</button>
       </div>
-      <div class="lbl">Bonus hearts for <span class="guestNameLbl">your player</span></div>
+      <div class="lbl">Bonus hearts for <span class="guestNameLbl">your friend</span></div>
       <div class="seg" id="segBonus">
         <button data-b="0">None</button>
         <button data-b="1">+1 ❤️</button>
@@ -70,31 +62,42 @@
     <button id="btnStart" class="btn big" disabled>▶ Start game</button>
     <button class="btn ghost practiceBtn">🤖 Practice vs robot</button>
     <button class="btn ghost howBtn">❓ How to play</button>
-    <button class="btn ghost small joinOtherBtn">🔑 Join a friend's game instead</button>
+    <div class="row gap">
+      <button id="btnInvite" class="btn ghost small">📨 Send link</button>
+      <button class="btn ghost small joinOtherBtn">🔑 Other room</button>
+      <button class="btn ghost small newRoomBtn">✨ New room</button>
+    </div>
+    <button id="btnCopy" class="hidden"></button>
   </section>
 
   <section id="guestLobby" class="screen hidden">
     <div class="card">
-      <label class="row">Your name <input id="gName" maxlength="12" autocomplete="off"></label>
-      <div id="gStatus" class="status big">Looking for the host…</div>
+      <label class="row">Your name <input id="gName" maxlength="12" autocomplete="off" placeholder="Type your name"></label>
+      <div id="gStatus" class="status big">🔍 Joining the room…</div>
+    </div>
+    <div class="card qrCard">
+      <div class="lbl">Room <b class="code roomCode"></b></div>
+      <canvas id="qr2" width="200" height="200"></canvas>
+      <div class="tip">Someone else can scan this too. Only 2 play at a time; the next one waits for a turn.</div>
     </div>
     <button class="btn ghost practiceBtn">🤖 Practice while you wait</button>
     <button class="btn ghost howBtn">❓ How to play</button>
-    <p class="tip">Tip: tap <b>Share</b> → <b>Add to Home Screen</b> so Seal Hunt is one tap away. When the host opens the game, this screen lights up by itself.</p>
-    <button class="btn ghost small hostMineBtn">🏠 Host my own game instead</button>
-    <button class="btn ghost small joinOtherBtn">🔑 Join a different game</button>
+    <p class="tip">Tip: tap <b>Share</b> → <b>Add to Home Screen</b> so Seal Hunt is one tap away.</p>
+    <div class="row gap">
+      <button class="btn ghost small joinOtherBtn">🔑 Other room</button>
+      <button class="btn ghost small newRoomBtn">✨ New room</button>
+    </div>
   </section>
 
   <section id="noInvite" class="screen hidden">
     <div class="card">
       <div class="status big">Play a friend! 🦭</div>
-      <button class="btn big hostMineBtn">🏠 Host a game</button>
-      <div class="tip">Then show your friend the QR code, or send them the invite.</div>
+      <div class="tip">Got a Seal Hunt QR code? Scan it with the <b>Camera</b> app. Or make a room and let your friend scan yours.</div>
+      <button class="btn big newRoomBtn">✨ Make a room</button>
     </div>
     <div class="card">
-      <div class="lbl">Got a game code from a friend?</div>
+      <div class="lbl">Got a room code?</div>
       <form class="row codeForm"><input class="codeIn" maxlength="5" placeholder="ABCDE" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn">Join</button></form>
-      <div class="tip">Or just scan their QR code with the Camera app.</div>
     </div>
     <button class="btn ghost practiceBtn">🤖 Practice vs robot</button>
     <button class="btn ghost howBtn">❓ How to play</button>
@@ -103,7 +106,7 @@
 
 <div id="joinPick" class="modal hidden">
   <div class="card">
-    <div class="lbl">Type your friend's game code</div>
+    <div class="lbl">Type the room code</div>
     <form class="row codeForm"><input class="codeIn" maxlength="5" placeholder="ABCDE" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn">Join</button></form>
     <div class="tip">Or close this and scan their QR code with the Camera app.</div>
     <button class="btn ghost closeModal">Back</button>
@@ -190,6 +193,6 @@
   </div>
 </div>
 
-<script type="module" src="js/main.js?v=4"></script>
+<script type="module" src="js/main.js?v=6"></script>
 </body>
 </html>
